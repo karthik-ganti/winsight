@@ -1,7 +1,10 @@
 """Baseline experiments: early-warning prediction and root-cause classification.
 
-    python -m ml.train_baselines                 # horizon 60 s
-    python -m ml.train_baselines --horizon 120
+    python -m ml.train_baselines                 # deployed horizon 60 s, sweep 30/60/120 s
+    python -m ml.train_baselines --horizon 120 --sweep ""
+
+Besides accuracy it reports calibration (Brier, ECE, reliability diagram), split-conformal
+coverage of the diagnosis, and a deletion test of SHAP explanation faithfulness.
 
 All scores are out-of-fold with folds grouped by session, so no session is
 ever in both train and test (overlapping windows would otherwise leak).
@@ -93,7 +96,9 @@ def n_splits_for(y, groups, cap=5) -> int:
 
 
 # ------------------------------------------------------ early warning ------
-def early_warning(win: pd.DataFrame, tl: pd.DataFrame, horizon: int, figdir: Path) -> dict:
+def early_warning(win: pd.DataFrame, tl: pd.DataFrame, horizon: int, figdir: Path,
+                  full: bool = True) -> dict:
+    """full=False runs only the threshold rule and XGBoost[M+P+E] (for the horizon sweep)."""
     target = f"y_fut_{horizon}"
     # Only windows where the machine is NOT yet degraded: the task is to warn early,
     # not to detect a slowdown that is already happening.
@@ -117,12 +122,15 @@ def early_warning(win: pd.DataFrame, tl: pd.DataFrame, horizon: int, figdir: Pat
         for mname in ("logreg", "random_forest", "xgboost"):
             if fs_name != "M+P+E" and mname != "xgboost":
                 continue  # fusion ablation is run with XGBoost only
+            if not full and (fs_name != "M+P+E" or mname != "xgboost"):
+                continue
             t0 = time.time()
             p = oof_predict(mname, X, y, groups, 2, k)[:, 1]
             r = ew_metrics(d, y, p, 0.5, onsets, horizon)
             r["train_s"] = round(time.time() - t0, 1)
             results["models"][f"{mname}[{fs_name}]"] = r
             if mname == "xgboost" and fs_name == "M+P+E":
+                results["calibration"] = binary_calibration(y, p)
                 thr = tune_threshold(d, y, p, onsets, horizon)
                 results["warn_threshold"] = thr
                 results["models"][f"xgboost[M+P+E] @ tuned {thr:.2f}"] = ew_metrics(d, y, p, thr, onsets, horizon)
@@ -216,9 +224,106 @@ def root_cause(win: pd.DataFrame, figdir: Path) -> dict:
             if mname == "xgboost" and fs_name == "M+P+E":
                 best = pred
                 results["conformal"] = conformal_report(p, y, groups)
+                results["calibration"] = multiclass_calibration(p, y, figdir / "rca_reliability_xgb.png")
     if best is not None:
         plot_confusion(y, best, enc.classes_, figdir / "rca_confusion_xgb.png")
+        X = d[feature_cols(d, FUSION["M+P+E"])]
+        results["faithfulness"] = deletion_test(X, y, groups, k, enc.classes_, figdir / "rca_deletion_test.png")
     return results
+
+
+# --------------------------------------------------- calibration -----------
+def _ece(conf: np.ndarray, correct: np.ndarray, bins: int = 10) -> tuple[float, list]:
+    edges = np.linspace(0, 1, bins + 1)
+    idx = np.clip(np.digitize(conf, edges[1:-1]), 0, bins - 1)
+    ece, rows = 0.0, []
+    for b in range(bins):
+        m = idx == b
+        if m.any():
+            gap = abs(conf[m].mean() - correct[m].mean())
+            ece += m.mean() * gap
+            rows.append((float(conf[m].mean()), float(correct[m].mean()), int(m.sum())))
+    return float(ece), rows
+
+
+def binary_calibration(y: np.ndarray, p: np.ndarray) -> dict:
+    ece, _ = _ece(p, y.astype(float))
+    return {"brier": float(np.mean((p - y) ** 2)), "ece": ece}
+
+
+def multiclass_calibration(p: np.ndarray, y: np.ndarray, path: Path) -> dict:
+    """Top-label expected calibration error and a reliability diagram."""
+    conf, pred = p.max(1), p.argmax(1)
+    ece, rows = _ece(conf, (pred == y).astype(float))
+    fig, ax = plt.subplots(figsize=(5, 5))
+    ax.plot([0, 1], [0, 1], ls="--", color="grey", lw=1, label="perfect calibration")
+    ax.plot([r[0] for r in rows], [r[1] for r in rows], marker="o", color="#3b6fb6", label="XGBoost [M+P+E]")
+    ax.set_xlabel("predicted confidence")
+    ax.set_ylabel("observed accuracy")
+    ax.set_title(f"Root cause reliability (ECE = {ece:.3f})")
+    ax.legend(loc="upper left")
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+    return {"ece": ece, "mean_confidence": float(conf.mean()), "accuracy": float((pred == y).mean())}
+
+
+# ------------------------------------------- explanation faithfulness ------
+def deletion_test(X: pd.DataFrame, y: np.ndarray, groups: np.ndarray, n_splits: int, classes,
+                  path: Path, ks=(1, 3, 5, 10, 20), per_fold: int = 300) -> dict:
+    """Do SHAP's top features really drive the prediction?
+
+    For held-out windows (session-grouped folds), replace the k features with the largest
+    positive SHAP contribution to the predicted class by their value in *normal* training
+    windows (median), and measure how much the predicted-class probability drops. Compare
+    with replacing k random features. A faithful explanation gives a much larger drop.
+    """
+    import xgboost as xgb
+    rng = np.random.default_rng(SEED)
+    cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=SEED)
+    normal_k = list(classes).index("normal") if "normal" in classes else None
+    drops = {"shap": {k: [] for k in ks}, "random": {k: [] for k in ks}}
+    Xv = X.to_numpy(dtype=float)
+    for tr, te in cv.split(Xv, y, groups):
+        if len(np.unique(y[tr])) < len(classes):
+            continue
+        m = make_model("xgboost", len(classes)).fit(Xv[tr], y[tr])
+        ref_rows = Xv[tr][y[tr] == normal_k] if normal_k is not None else Xv[tr]
+        ref = np.nanmedian(ref_rows, axis=0)
+        sel = te if len(te) <= per_fold else rng.choice(te, per_fold, replace=False)
+        sel = sel[y[sel] != normal_k] if normal_k is not None else sel  # explain fault windows
+        if len(sel) == 0:
+            continue
+        Xs = Xv[sel]
+        p0 = m.predict_proba(Xs)
+        pred = p0.argmax(1)
+        contrib = m.get_booster().predict(xgb.DMatrix(Xs), pred_contribs=True)[:, :, :-1]
+        c_pred = contrib[np.arange(len(sel)), pred]  # (n, f) contributions toward predicted class
+        order = np.argsort(-c_pred, axis=1)
+        base = p0[np.arange(len(sel)), pred]
+        for k in ks:
+            for kind in ("shap", "random"):
+                Xm = Xs.copy()
+                for i in range(len(sel)):
+                    cols = order[i, :k] if kind == "shap" else rng.choice(Xs.shape[1], k, replace=False)
+                    Xm[i, cols] = ref[cols]
+                p1 = m.predict_proba(Xm)[np.arange(len(sel)), pred]
+                drops[kind][k].extend((base - p1).tolist())
+    out = {kind: {k: float(np.mean(v)) if v else None for k, v in d.items()} for kind, d in drops.items()}
+    out["n_windows"] = len(drops["shap"][ks[0]])
+    if out["n_windows"]:
+        fig, ax = plt.subplots(figsize=(6, 4))
+        for kind, color in (("shap", "#3b6fb6"), ("random", "#999999")):
+            ax.plot(ks, [out[kind][k] for k in ks], marker="o", color=color,
+                    label="top-k SHAP features" if kind == "shap" else "k random features")
+        ax.set_xlabel("features replaced by normal-state values (k)")
+        ax.set_ylabel("mean drop in predicted-class probability")
+        ax.set_title("Explanation faithfulness (deletion test)")
+        ax.legend()
+        fig.tight_layout()
+        fig.savefig(path, dpi=130)
+        plt.close(fig)
+    return out
 
 
 def conformal_report(p: np.ndarray, y: np.ndarray, groups: np.ndarray, alpha: float = 0.1) -> dict:  # noqa: E501
@@ -332,6 +437,25 @@ def write_report(res: dict, path: Path) -> None:
                      f"{r['precision']:.3f} | {r['recall']:.3f} | {r['onsets_warned']} | "
                      f"{_f(r['median_lead_s'], 0)} | {_f(r['false_alarms_per_h'], 1)} |")
         L.append("")
+        cal = ew.get("calibration")
+        if cal:
+            L += [f"Calibration of XGBoost [M+P+E] risk scores: Brier {cal['brier']:.3f}, "
+                  f"ECE {cal['ece']:.3f}.", ""]
+    sweep = res.get("horizon_sweep")
+    if sweep:
+        L += ["### Prediction horizon sweep", "",
+              "| horizon (s) | model | PR-AUC | positive rate | onsets warned | median lead (s) | false alarms/h |",
+              "|---|---|---|---|---|---|---|"]
+        for h, r in sweep.items():
+            if "skipped" in r:
+                L.append(f"| {h} | - | _{r['skipped']}_ | | | | |")
+                continue
+            for name, m in r["models"].items():
+                if name.startswith(("threshold", "xgboost[M+P+E]")):
+                    L.append(f"| {h} | {name} | {m['pr_auc']:.3f} | {r['positive_rate']:.1%} | "
+                             f"{m['onsets_warned']} | {_f(m['median_lead_s'], 0)} | "
+                             f"{_f(m['false_alarms_per_h'], 1)} |")
+        L.append("")
     rc = res["root_cause"]
     L += ["## Root-cause classification", ""]
     if "skipped" in rc:
@@ -350,7 +474,23 @@ def write_report(res: dict, path: Path) -> None:
                   f"sessions (target {1 - cf['alpha']:.0%}); average set size {cf['avg_set_size']:.2f}; "
                   f"{cf['singleton_rate']:.1%} of diagnoses are a single cause, and those are correct "
                   f"{_f(cf['singleton_accuracy'])} of the time. All other cases are reported as *uncertain*."]
-        L += ["", "![confusion](figures/rca_confusion_xgb.png)", ""]
+        cal = rc.get("calibration")
+        if cal:
+            L += ["", f"**Calibration:** top-label ECE {cal['ece']:.3f} (mean confidence "
+                  f"{cal['mean_confidence']:.3f} vs accuracy {cal['accuracy']:.3f})."]
+        fa = rc.get("faithfulness")
+        if fa and fa.get("n_windows"):
+            ks = list(fa["shap"].keys())
+            L += ["", f"**Explanation faithfulness (deletion test, {fa['n_windows']} held-out fault windows):** "
+                  "mean drop in the predicted-class probability when the top-k SHAP features are reset "
+                  "to normal-state values, versus k random features.", "",
+                  "| k | " + " | ".join(str(k) for k in ks) + " |",
+                  "|---|" + "---|" * len(ks),
+                  "| top-k SHAP | " + " | ".join(_f(fa["shap"][k]) for k in ks) + " |",
+                  "| random k | " + " | ".join(_f(fa["random"][k]) for k in ks) + " |",
+                  "", "![deletion](figures/rca_deletion_test.png)"]
+        L += ["", "![confusion](figures/rca_confusion_xgb.png)", "",
+              "![reliability](figures/rca_reliability_xgb.png)", ""]
     ex = res.get("explanations", {})
     for key, title in (("early_warning_top", "Top early-warning features (SHAP)"),
                        ("root_cause_top", "Top root-cause features (SHAP)")):
@@ -382,7 +522,8 @@ def main(argv=None) -> None:
     ap.add_argument("--data", default="data/processed")
     ap.add_argument("--reports", default="reports")
     ap.add_argument("--models", default="models")
-    ap.add_argument("--horizon", type=int, default=60)
+    ap.add_argument("--horizon", type=int, default=60, help="horizon of the deployed model")
+    ap.add_argument("--sweep", default="30,60,120", help="horizons for the sweep table ('' = none)")
     args = ap.parse_args(argv)
 
     win = pd.read_parquet(Path(args.data) / "windows.parquet")
@@ -398,6 +539,15 @@ def main(argv=None) -> None:
                        "machines": sorted(win.machine_id.unique().tolist())}}
     print("early warning ...")
     res["early_warning"] = early_warning(win, tl, args.horizon, figdir)
+    sweep = [int(h) for h in args.sweep.split(",") if h.strip()]
+    if sweep:
+        res["horizon_sweep"] = {}
+        for h in sweep:
+            if f"y_fut_{h}" not in win:
+                continue
+            print(f"  horizon {h} s ...")
+            res["horizon_sweep"][h] = (res["early_warning"] if h == args.horizon
+                                       else early_warning(win, tl, h, figdir, full=False))
     print("root cause ...")
     res["root_cause"] = root_cause(win, figdir)
     print("final models + SHAP ...")
