@@ -23,7 +23,8 @@ from sklearn.preprocessing import LabelEncoder
 from torch import nn
 
 from . import dataset as ds
-from .train_baselines import (RCA_MIN_PROGRESS, SEED, degradation_onsets, ew_metrics, n_splits_for)
+from .train_baselines import (RCA_MIN_PROGRESS, SEED, degradation_onsets, ew_metrics, n_splits_for,
+                              tune_threshold)
 
 warnings.filterwarnings("ignore")
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -43,7 +44,7 @@ def build_sequences(win: pd.DataFrame, tl: pd.DataFrame, cols: list[str], window
     for m, g in tl.groupby("machine_id"):
         g = g.sort_values("sec")
         sec = g.sec.to_numpy()
-        vals = g[cols].to_numpy(dtype=np.float32)
+        vals = g[cols].to_numpy(dtype=np.float32, copy=True)  # writable under pandas copy-on-write
         for c, name in enumerate(cols):
             if name in LOG_COLS:
                 vals[:, c] = np.sign(vals[:, c]) * np.log1p(np.abs(vals[:, c]))
@@ -182,6 +183,10 @@ def run(win, tl, window, epochs, fusion_sets, archs):
             r["train_s"] = round(time.time() - t0, 1)
             r["n"] = int(ok.sum())
             res["early_warning"][f"{arch}[{fs}]"] = r
+            if fs == "M+P+E":  # same false-alarm-budget tuning as the XGBoost baseline
+                dd = d[ok].reset_index(drop=True)
+                thr = tune_threshold(dd, y[ok], p, onsets, 60)
+                res["early_warning"][f"{arch}[{fs}] @ tuned {thr:.2f}"] = ew_metrics(dd, y[ok], p, thr, onsets, 60)
             print(f"  early warning {arch}[{fs}]: PR-AUC {r['pr_auc']:.3f}  lead {r['median_lead_s']}  "
                   f"FA/h {r['false_alarms_per_h']:.1f}  ({r['train_s']} s)")
 
@@ -217,9 +222,9 @@ def write_report(res: dict, baselines: dict | None, path: Path) -> None:
          "|---|---|---|---|---|---|---|---|"]
     rows = dict(res["early_warning"])
     if baselines and "models" in baselines.get("early_warning", {}):
-        for k in ("threshold_90pct", "xgboost[M+P+E]"):
-            if k in baselines["early_warning"]["models"]:
-                rows[f"{k} (baseline)"] = baselines["early_warning"]["models"][k]
+        for k, r in baselines["early_warning"]["models"].items():
+            if k == "threshold_90pct" or k.startswith("xgboost[M+P+E]"):
+                rows[f"{k} (baseline)"] = r
     for name, r in rows.items():
         L.append(f"| {name} | {r['pr_auc']:.3f} | {r['roc_auc'] or 0:.3f} | {r['f1']:.3f} | {r['onsets_warned']} | "
                  f"{'-' if r['median_lead_s'] is None else round(r['median_lead_s'])} | "

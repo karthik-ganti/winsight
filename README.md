@@ -59,6 +59,15 @@ python -m ml.train_baselines    # models/ + reports/baselines.md + reports/figur
 python -m ml.train_temporal     # LSTM / TCN comparison -> reports/temporal.md
 ```
 
+The deep models run on an NVIDIA GPU when PyTorch is a CUDA build, e.g. in a separate environment:
+
+```powershell
+python -m venv .venv-gpu
+.venv-gpu\Scripts\pip install torch --index-url https://download.pytorch.org/whl/cu128
+.venv-gpu\Scripts\pip install -r requirements.txt "pandas<3"
+.venv-gpu\Scripts\python -m ml.train_temporal
+```
+
 Once `models/` exists, `python -m agent` also runs live inference every 5 s and writes
 assessments and incidents (`data/raw/<machine_id>/incidents.jsonl`).
 
