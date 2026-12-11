@@ -124,6 +124,7 @@ the response to its heartbeat.
 | FR-A8 | Enroll with the cloud using a one-time code; then send a heartbeat every 15 s and push incidents, retrying when offline. |
 | FR-A9 | Execute remote commands only after verifying the signature, device ID, expiry, nonce, allowlist and target safety; report the result and whether the machine recovered. |
 | FR-A10 | Provide a switch (`--no-actions`) that disables remote actions completely. |
+| FR-A11 | Optionally start hidden at every logon (`python -m agent install`) and keep telemetry for a limited time (default 72 h) so disk use stays bounded. |
 
 ### 3.2 Fault-injection lab
 | ID | Requirement |
@@ -172,12 +173,12 @@ the response to its heartbeat.
 | ID | Category | Requirement | Measured so far |
 |---|---|---|---|
 | NFR-1 | Overhead | Agent CPU ≤ 2% average on a 16-thread laptop | 0.17% (collect only), 0.49% (with live inference) |
-| NFR-2 | Overhead | Agent RAM ≤ 150 MB collect-only; ≤ 400 MB with live ML | 44 MB; about 350 MB (reduction planned) |
-| NFR-3 | Latency | One live assessment ≤ 500 ms | about 131 ms |
+| NFR-2 | Overhead | Agent RAM ≤ 150 MB collect-only; ≤ 400 MB with live ML | 44 MB; about 285 MB peak (built-in TreeSHAP instead of the shap package) |
+| NFR-3 | Latency | One live assessment (with explanation) ≤ 500 ms | 130–200 ms |
 | NFR-4 | Prediction quality | Early warning PR-AUC clearly above the threshold-rule baseline; median lead time ≥ 30 s; ≤ 2 false alarms per hour | pilot: PR-AUC 0.62 vs 0.37, 46 s lead |
 | NFR-5 | Diagnosis quality | Root-cause macro-F1 ≥ 0.80 on unseen sessions; conformal coverage ≥ 90% | pilot: 0.78–0.87 |
 | NFR-6 | Explainability | Every incident carries its top contributing factors in plain language | done (SHAP top-6) |
-| NFR-7 | Security | Passwords bcrypt-hashed; agent requests HMAC-signed; commands Ed25519-signed, single-use, expiring; protected processes cannot be targeted | done; covered by tests |
+| NFR-7 | Security | Passwords bcrypt-hashed; agent requests HMAC-signed; commands Ed25519-signed, single-use, expiring; protected processes cannot be targeted | done; 19 automated tests (server API, signing, action executor) |
 | NFR-8 | Privacy | Telemetry stays on the PC; only summaries (state, risk, cause, top processes) go to the cloud | done |
 | NFR-9 | Reliability | Agent keeps collecting when the server is unreachable and resends incidents later | done (outbox with retry) |
 | NFR-10 | Usability | Dashboard readable on a 360 px wide phone screen | done |
