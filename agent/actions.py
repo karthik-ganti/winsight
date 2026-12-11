@@ -100,25 +100,43 @@ class ActionExecutor:
 
     def execute(self, action: str, target: dict) -> str:
         root = psutil.Process(int(target["pid"]))
-        procs = [root]
+        root_name = root.name()  # read before acting: a terminated process has no name
+        kids = []
         if target.get("tree"):
-            procs += [c for c in root.children(recursive=True)
-                      if c.name().lower() not in PROTECTED and c.pid not in self.protected_pids]
-        for p in procs:
-            if action == "suspend":
-                p.suspend()
-            elif action == "resume":
-                p.resume()
-            elif action == "lower_priority":
-                p.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
-            elif action == "terminate":
-                p.terminate()
+            for c in root.children(recursive=True):
+                try:
+                    if c.name().lower() not in PROTECTED and c.pid not in self.protected_pids:
+                        kids.append(c)
+                except psutil.NoSuchProcess:
+                    pass
+        self._apply(action, root)  # errors on the target itself are reported as failures
+        done = [root]
+        for c in kids:
+            try:
+                self._apply(action, c)
+                done.append(c)
+            except psutil.NoSuchProcess:
+                pass  # child exited on its own in the meantime
         if action == "terminate":
-            gone, alive = psutil.wait_procs(procs, timeout=5)
+            gone, alive = psutil.wait_procs(done, timeout=5)
             for p in alive:
-                p.kill()
-        return f"{action} applied to {root.name()} (PID {root.pid})" + \
-            (f" and {len(procs) - 1} child process(es)" if len(procs) > 1 else "")
+                try:
+                    p.kill()
+                except psutil.NoSuchProcess:
+                    pass
+        return f"{action} applied to {root_name} (PID {root.pid})" + \
+            (f" and {len(done) - 1} child process(es)" if len(done) > 1 else "")
+
+    @staticmethod
+    def _apply(action: str, p: psutil.Process) -> None:
+        if action == "suspend":
+            p.suspend()
+        elif action == "resume":
+            p.resume()
+        elif action == "lower_priority":
+            p.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
+        elif action == "terminate":
+            p.terminate()
 
     def _remember(self, nonce: str) -> None:
         self.seen.add(nonce)
