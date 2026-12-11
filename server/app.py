@@ -1,0 +1,61 @@
+"""Application factory for the WinSight cloud API (see server/main.py)."""
+import logging
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from protocol import load_private_key, new_private_key, private_key_pem
+
+from .config import Settings
+from .models import make_session_factory
+from .routes import agent_api, devices, users
+from .security import LoginThrottle
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+log = logging.getLogger("winsight")
+
+
+def load_signing_key(settings: Settings):
+    path = settings.signing_key_path
+    if not path.exists():
+        path.write_bytes(private_key_pem(new_private_key()))
+        log.warning("generated a new command-signing key at %s", path)
+    return load_private_key(path.read_bytes())
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings()
+    app = FastAPI(title="WinSight API", version="0.1.0",
+                  description="Explainable Windows performance monitoring - cloud API")
+    app.state.settings = settings
+    app.state.sessions = make_session_factory(settings.database_url)
+    app.state.signing_key = load_signing_key(settings)
+    app.state.login_throttle = LoginThrottle()
+
+    app.include_router(users.router)
+    app.include_router(devices.router)
+    app.include_router(agent_api.router)
+
+    @app.get("/api/health")
+    def health():
+        return {"ok": True}
+
+    if WEB_DIR.exists():
+        app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+
+        @app.get("/", include_in_schema=False)
+        def index():
+            return FileResponse(WEB_DIR / "index.html")
+
+        @app.get("/sw.js", include_in_schema=False)
+        def service_worker():  # must be served from the root scope
+            return FileResponse(WEB_DIR / "sw.js", media_type="application/javascript")
+
+        @app.get("/manifest.webmanifest", include_in_schema=False)
+        def manifest():
+            return FileResponse(WEB_DIR / "manifest.webmanifest", media_type="application/manifest+json")
+
+    return app
+

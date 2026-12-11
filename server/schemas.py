@@ -1,0 +1,99 @@
+"""Request / response schemas."""
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+from protocol import ALLOWED_ACTIONS
+
+
+class RegisterIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=8, max_length=128)
+    name: str = Field(default="", max_length=100)
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str) -> str:
+        v = v.strip().lower()
+        if "@" not in v or v.startswith("@") or v.endswith("@") or " " in v:
+            raise ValueError("invalid email")
+        return v
+
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class AlertSettingsIn(BaseModel):
+    telegram_chat_id: str | None = Field(default=None, max_length=64)
+    email_alerts: bool = True
+
+
+class EnrollCodeIn(BaseModel):
+    device_name: str = Field(min_length=1, max_length=100)
+
+
+class AgentEnrollIn(BaseModel):
+    code: str
+    hostname: str = Field(default="", max_length=100)
+    os: str = Field(default="", max_length=200)
+    agent_version: str = Field(default="", max_length=20)
+
+
+class ProcessInfo(BaseModel):
+    pid: int
+    name: str = Field(max_length=200)
+    create_time: float | None = None
+    cpu_pct: float | None = None
+    private_mb: float | None = None
+    handles: int | None = None
+
+
+class HeartbeatIn(BaseModel):
+    ts: float
+    cpu_pct: float | None = None
+    mem_pct: float | None = None
+    commit_pct: float | None = None
+    disk_busy_pct: float | None = None
+    risk: float | None = Field(default=None, ge=0, le=1)
+    state: Literal["ok", "warning", "incident"] = "ok"
+    top_processes: list[ProcessInfo] = Field(default_factory=list, max_length=20)
+    agent_version: str = ""
+
+
+class IncidentIn(BaseModel):
+    agent_incident_id: str = Field(max_length=64)
+    kind: Literal["predicted", "slowdown", "exhaustion", "failure", "suspicious"]
+    status: Literal["open", "resolved"] = "open"
+    started_at: float
+    ended_at: float | None = None
+    risk: float | None = None
+    cause: str | None = Field(default=None, max_length=40)
+    confidence: float | None = None
+    uncertain: bool = False
+    summary: str = Field(default="", max_length=2000)
+    explanation: list = Field(default_factory=list, max_length=30)
+    evidence: dict = Field(default_factory=dict)
+    recommendations: list = Field(default_factory=list, max_length=20)
+
+
+class CommandIn(BaseModel):
+    action: Literal[ALLOWED_ACTIONS]  # type: ignore[valid-type]
+    pid: int = Field(gt=4)  # never the System / Idle processes
+    process_name: str = Field(max_length=200)
+    create_time: float | None = None  # guards against PID reuse
+    incident_id: str | None = None
+    confirm: bool = False
+
+
+class CommandResultIn(BaseModel):
+    status: Literal["succeeded", "failed", "rejected"]
+    detail: str = Field(default="", max_length=1000)
+    recovered: bool | None = None  # did the system recover after the action?
+    after: dict = Field(default_factory=dict)

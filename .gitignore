@@ -21,3 +21,4 @@ Windows_Performance_Root_Cause_*.pdf
 # Generated outputs
 models/
 reports/sessions/
+server_data/

@@ -12,4 +12,11 @@ torch>=2.4
 
 # Cloud API + dashboard (added in later phases)
 fastapi>=0.115
+SQLAlchemy>=2.0
+bcrypt>=4.0
+pyjwt>=2.8
+cryptography>=42
+requests>=2.31
+pytest>=8
+httpx>=0.27
 uvicorn>=0.30
