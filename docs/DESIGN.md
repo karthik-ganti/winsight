@@ -86,8 +86,7 @@ session-grouped folds.
 * **Early warning is the hard part.** PR-AUC at H = 60 s: threshold rule 0.406, XGBoost 0.456,
   TCN 0.473, LSTM 0.491, logistic regression 0.527. Gradual faults are predictable (logistic
   regression warns 9/9 disk and 7/7 memory onsets, median lead about 55 s, but at 12 false
-  alarms/h), abrupt CPU
-  saturation much less so. With the false-alarm budget of 2/h, XGBoost warns only 11/40 onsets.
+  alarms/h); abrupt CPU saturation much less so. With the false-alarm budget of 2/h, XGBoost warns only 11/40 onsets.
   Longer horizons are easier (PR-AUC 0.553 at 120 s).
 * **Crashes and handle leaks never caused a slowdown** (0% degraded seconds), confirming that
   they belong to root-cause analysis, not early warning.
