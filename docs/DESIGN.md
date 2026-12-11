@@ -78,7 +78,7 @@ An **incident** (`degraded = 1`) is either of two types:
 | `crash_loop` | `app_crash` | Event 1000/1001 APPCRASH and WerFault activity |
 | `heavy_workload`, `mark normal_heavy` | `normal_heavy` | **legitimate** load; it must not be flagged as a fault |
 | `none` | `normal` | negative sessions |
-| *(planned)* `suspicious_sim` | `suspicious` | harmless simulation only, never real malware |
+| `suspicious_sim` | `suspicious` | harmless simulation: hidden `pythonw` script in %TEMP%, duty-cycled CPU, beacons to a closed localhost port |
 
 The diagnosis outputs **uncertain** when calibrated confidence is below a
 threshold, or when the conformal prediction set has more than one class.
@@ -107,11 +107,16 @@ threshold, or when the conformal prediction set has more than one class.
 
 ## 7. Remote actions (safety model)
 
-* The agent only makes outbound HTTPS connections and polls the command queue.
-  It has no listening port.
-* Commands are signed (HMAC with a per-device key), single-use (nonce + expiry),
-  and must be confirmed by the user in the dashboard.
-* Allowlisted actions only: suspend/resume, lower priority, end process. Never
-  act on system-critical processes (a protected-process denylist plus a session-0 check).
-* After every action, the agent checks whether the system recovered and reports
-  back, which closes the loop.
+* The agent only makes outbound HTTPS connections. It has no listening port, and it
+  receives commands in the response to its 15 s heartbeat.
+* Agent requests are HMAC-SHA256 signed with a per-device secret from enrollment.
+* Commands are signed by the server with Ed25519. The agent pins the public key at
+  enrollment, so a stolen database or a man-in-the-middle cannot forge commands
+  without the server's private key. Each command is single-use (nonce, persisted on
+  the agent) and expires after 300 s. The user must confirm it in the dashboard.
+* Allowlisted actions only: suspend/resume, lower priority, end process (optionally
+  the process tree). The agent refuses to act on protected system processes, PIDs ≤ 4,
+  itself or its ancestors, processes owned by another user, and a PID whose name or
+  start time no longer matches (PID reuse).
+* After every action, the agent waits 15 s, checks whether the system recovered and
+  reports back, which closes the loop.
