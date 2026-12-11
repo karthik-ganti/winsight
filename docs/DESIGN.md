@@ -67,6 +67,39 @@ An **incident** (`degraded = 1`) is either of two types:
   the operator was at the keyboard), and disk free space (changed by the disk
   injector's temp files).
 
+### Results on the first full dataset (12 Dec 2026: 60 sessions, 5805 windows, 1 machine)
+
+Full tables: `reports/baselines.md` and `reports/temporal.md`. All scores are out-of-fold with
+session-grouped folds.
+
+* **Root cause is strong.** Macro-F1: XGBoost 0.980, LSTM 0.986, TCN 0.972 (8 classes).
+  Multi-signal fusion helps every model: XGBoost M 0.910 → M+P 0.969 → M+P+E 0.980;
+  LSTM 0.835 → 0.961 → 0.986. Calibration is good (top-label ECE 0.009).
+* **Explanations are faithful.** Resetting the top-3 SHAP features of a held-out fault window
+  to normal-state values lowers the predicted-class probability by 0.77 on average, versus
+  0.003 for 3 random features (deletion test, 775 windows).
+* **Uncertainty.** Split-conformal LAC sets reach 90.4% ± 4.2% coverage (target 90%) over 20
+  random session splits; 90.5% of diagnoses are a single cause and those are 99.9% correct.
+  The remaining ~10% are empty sets (no cause passes the threshold), which the agent reports as
+  *uncertain* with the top two candidates. APS is unsuitable for this very confident model
+  (average set size about 5).
+* **Early warning is the hard part.** PR-AUC at H = 60 s: threshold rule 0.406, XGBoost 0.456,
+  TCN 0.473, LSTM 0.491, logistic regression 0.527. Gradual faults are predictable (logistic
+  regression warns 9/9 disk and 7/7 memory onsets, median lead about 55 s, but at 12 false
+  alarms/h), abrupt CPU
+  saturation much less so. With the false-alarm budget of 2/h, XGBoost warns only 11/40 onsets.
+  Longer horizons are easier (PR-AUC 0.553 at 120 s).
+* **Crashes and handle leaks never caused a slowdown** (0% degraded seconds), confirming that
+  they belong to root-cause analysis, not early warning.
+* **Data-quality note.** A system service (svchost) doing steady 21 MB/s bursts all night drops
+  in and out of the top-K process sample, which makes `p__top_io_bps__std` noisy; it is
+  nevertheless the second most important early-warning feature. Process I/O features should be
+  computed from all processes, not only the top-K.
+
+Next steps for early warning: more sessions and a second machine (VirtualBox VM), per-process
+I/O totals instead of top-K statistics, longer input context for the sequence models, and
+reporting the event-level trade-off curve (onsets warned vs false alarms per hour).
+
 ## 4. Root-cause classes
 
 | Injector fault | Root-cause label | Notes |
