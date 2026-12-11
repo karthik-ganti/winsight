@@ -1,0 +1,15 @@
+# Agent + injector (all you need on a data-collection machine)
+psutil>=7.0
+pywin32>=306
+
+# ML pipeline (training machine)
+numpy>=2.0
+pandas>=2.2
+scikit-learn>=1.5
+xgboost>=2.1
+shap>=0.46
+torch>=2.4
+
+# Cloud API + dashboard (added in later phases)
+fastapi>=0.115
+uvicorn>=0.30

@@ -1,0 +1,22 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+
+# Collected telemetry and labels (large, machine-specific)
+data/*
+!data/.gitkeep
+
+# Model artifacts
+models/*.pkl
+models/*.pt
+*.db
+*.db-wal
+*.db-shm
+
+# Office lock files
+~$*
+
+# Personal documents (contain contact details)
+Windows_Performance_Root_Cause_*.pdf

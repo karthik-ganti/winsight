@@ -1,0 +1,111 @@
+"""SQLite storage for agent telemetry.
+
+One database file per agent run: data/raw/<machine_id>/<run_id>.db
+All timestamps are Unix epoch seconds (UTC, float).
+A single writer thread owns the connection; collectors push rows via put().
+"""
+import queue
+import sqlite3
+import threading
+from pathlib import Path
+
+SCHEMA: dict[str, list[tuple[str, str]]] = {
+    "meta": [("key", "TEXT PRIMARY KEY"), ("value", "TEXT")],
+    # System-wide counters, every system_interval seconds.
+    "system": [
+        ("ts", "REAL"),
+        ("cpu_pct", "REAL"), ("cpu_perf_pct", "REAL"), ("proc_queue_len", "REAL"),
+        ("ctx_switches_ps", "REAL"), ("interrupts_ps", "REAL"),
+        ("mem_pct", "REAL"), ("mem_avail_mb", "REAL"),
+        ("mem_committed_mb", "REAL"), ("mem_commit_limit_mb", "REAL"),
+        ("pages_ps", "REAL"), ("page_faults_ps", "REAL"), ("swap_pct", "REAL"),
+        ("disk_read_bps", "REAL"), ("disk_write_bps", "REAL"),
+        ("disk_read_iops", "REAL"), ("disk_write_iops", "REAL"),
+        ("disk_busy_pct", "REAL"), ("disk_queue_len", "REAL"),
+        ("disk_sec_per_transfer", "REAL"), ("disk_free_gb", "REAL"),
+        ("net_sent_bps", "REAL"), ("net_recv_bps", "REAL"),
+        ("fg_pid", "INTEGER"), ("user_idle_s", "REAL"),
+        ("agent_cpu_pct", "REAL"), ("agent_rss_mb", "REAL"),
+    ],
+    # Aggregate process statistics, every process_interval seconds.
+    "proc_summary": [
+        ("ts", "REAL"), ("n_procs", "INTEGER"), ("n_threads", "INTEGER"),
+        ("n_handles", "INTEGER"), ("total_private_mb", "REAL"),
+        ("n_new", "INTEGER"), ("n_exited", "INTEGER"),
+    ],
+    # Top-K processes by CPU, private memory, I/O and handles (union).
+    "processes": [
+        ("ts", "REAL"), ("pid", "INTEGER"), ("ppid", "INTEGER"),
+        ("name", "TEXT"), ("exe", "TEXT"), ("create_time", "REAL"),
+        ("cpu_pct", "REAL"), ("rss_mb", "REAL"), ("private_mb", "REAL"),
+        ("num_threads", "INTEGER"), ("num_handles", "INTEGER"),
+        ("read_bps", "REAL"), ("write_bps", "REAL"),
+    ],
+    # Process start / exit events (for the incident timeline and suspicious-activity cues).
+    "proc_events": [
+        ("ts", "REAL"), ("kind", "TEXT"), ("pid", "INTEGER"), ("ppid", "INTEGER"),
+        ("name", "TEXT"), ("exe", "TEXT"), ("cmdline", "TEXT"), ("create_time", "REAL"),
+    ],
+    # Windows event log records.
+    "events": [
+        ("ts", "REAL"), ("channel", "TEXT"), ("record_id", "INTEGER"),
+        ("provider", "TEXT"), ("event_id", "INTEGER"), ("level", "INTEGER"),
+        ("task", "INTEGER"), ("pid", "INTEGER"), ("message", "TEXT"),
+    ],
+    # Responsiveness probe: ground-truth signal for "the machine feels slow".
+    "probe": [
+        ("ts", "REAL"), ("compute_ms", "REAL"), ("io_ms", "REAL"),
+        ("alloc_ms", "REAL"), ("spawn_ms", "REAL"),
+    ],
+}
+
+
+class Storage:
+    def __init__(self, path: Path, flush_interval: float = 1.0):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._q: queue.Queue = queue.Queue()
+        self._flush_interval = flush_interval
+        self._stop = threading.Event()
+        self.rows_written: dict[str, int] = {t: 0 for t in SCHEMA}
+        self._thread = threading.Thread(target=self._run, name="storage", daemon=True)
+        self._thread.start()
+
+    def put(self, table: str, rows: list[dict]) -> None:
+        if rows:
+            self._q.put((table, rows))
+
+    def close(self) -> None:
+        self._stop.set()
+        self._thread.join(timeout=10)
+
+    # -- writer thread -------------------------------------------------------
+    def _run(self) -> None:
+        conn = sqlite3.connect(self.path)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        for table, cols in SCHEMA.items():
+            conn.execute(f"CREATE TABLE IF NOT EXISTS {table} ({', '.join(f'{c} {t}' for c, t in cols)})")
+            if cols[0][0] == "ts":
+                conn.execute(f"CREATE INDEX IF NOT EXISTS idx_{table}_ts ON {table}(ts)")
+        conn.commit()
+
+        while not (self._stop.is_set() and self._q.empty()):
+            batch: dict[str, list[dict]] = {}
+            try:
+                table, rows = self._q.get(timeout=self._flush_interval)
+                batch.setdefault(table, []).extend(rows)
+                while True:  # drain whatever else is queued
+                    table, rows = self._q.get_nowait()
+                    batch.setdefault(table, []).extend(rows)
+            except queue.Empty:
+                pass
+            for table, rows in batch.items():
+                cols = [c for c, _ in SCHEMA[table]]
+                verb = "INSERT OR REPLACE" if table == "meta" else "INSERT"
+                sql = f"{verb} INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})"
+                conn.executemany(sql, [tuple(r.get(c) for c in cols) for r in rows])
+                self.rows_written[table] += len(rows)
+            if batch:
+                conn.commit()
+        conn.close()
