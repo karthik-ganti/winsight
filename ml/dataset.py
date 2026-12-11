@@ -96,8 +96,38 @@ def build_timeline(run: dict) -> pd.DataFrame:
     tl = tl.join(process_aggregates(run["processes"], tl, sec))
     tl["user_idle_log"] = np.log1p(tl.user_idle_s)
     tl = tl.join(per_second(run["probe"], PROBE_COLS, sec, ffill=None))
+    tl = tl.join(per_second_counts(run, sec))
     tl.index.name = "sec"
     return tl
+
+
+# Per-second count series (used by the temporal deep models as the E / churn signals).
+COUNT_COLS = ["ev_error", "ev_warning", "ev_crash", "proc_starts", "proc_starts_temp"]
+
+
+def per_second_counts(run: dict, sec: np.ndarray) -> pd.DataFrame:
+    out = pd.DataFrame(0.0, index=sec, columns=COUNT_COLS)
+
+    def add(col, ts):
+        if len(ts):
+            s = pd.Series(1.0, index=np.floor(np.asarray(ts, dtype=float)).astype(np.int64))
+            c = s.groupby(level=0).sum()
+            out[col] = c.reindex(sec, fill_value=0.0).to_numpy()
+
+    ev = run["events"]
+    if not ev.empty:
+        ev = ev.dropna(subset=["ts"])
+        add("ev_error", ev.ts[ev.level <= 2])
+        add("ev_warning", ev.ts[ev.level == 3])
+        add("ev_crash", ev.ts[ev.event_id.isin(EVENT_IDS["crash"])])
+    pe = run["proc_events"]
+    if not pe.empty:
+        st = pe[pe.kind == "start"]
+        add("proc_starts", st.ts)
+        tmp = (st.exe.fillna("") + " " + st.cmdline.fillna("")).str.contains(
+            r"\\Temp\\|\\AppData\\Local\\Temp", case=False, regex=True)
+        add("proc_starts_temp", st.ts[tmp])
+    return out
 
 
 def process_aggregates(procs: pd.DataFrame, tl: pd.DataFrame, sec: np.ndarray) -> pd.DataFrame:
