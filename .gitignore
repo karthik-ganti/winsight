@@ -8,9 +8,6 @@ venv/
 data/*
 !data/.gitkeep
 
-# Model artifacts
-models/*.pkl
-models/*.pt
 *.db
 *.db-wal
 *.db-shm
@@ -20,3 +17,7 @@ models/*.pt
 
 # Personal documents (contain contact details)
 Windows_Performance_Root_Cause_*.pdf
+
+# Generated outputs
+models/
+reports/sessions/

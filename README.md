@@ -35,6 +35,6 @@ Outputs:
 
 ## Safety
 
-The fault injectors only use the temp folder, keep at least 400 MB of RAM free,
+The fault injectors only use the temp folder, keep at least 150 MB of RAM and 1 GB of commit headroom free,
 cap file sizes, and release everything on finish, Ctrl+C or timeout. Expect the
 machine to feel slow during sessions, because that is the point. Save your work first.

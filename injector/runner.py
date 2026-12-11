@@ -23,7 +23,7 @@ import psutil
 
 from .faults import REGISTRY, cleanup_work_dir, fault_entry
 
-INJECTOR_VERSION = "0.1.0"
+INJECTOR_VERSION = "0.2.0"  # 0.2: cpu_hog oversubscribes, memory_leak thrashes
 DEFAULT_CAMPAIGN = ["cpu_hog", "memory_leak", "disk_io", "resource_leak",
                     "crash_loop", "heavy_workload", "none"]
 

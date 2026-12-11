@@ -26,7 +26,7 @@ import psutil
 
 MB = 1024 ** 2
 WORK_DIR = os.path.join(tempfile.gettempdir(), "winperf_injector")
-MEMORY_FLOOR_MB = 400  # never push available RAM below this
+MEMORY_FLOOR_MB = 150  # never push available RAM below this
 
 
 @dataclass
@@ -82,9 +82,12 @@ def _spin(stop) -> None:
 
 
 @fault("cpu_hog", "cpu_runaway",
-       "Background process(es) stuck in a busy loop; workers added gradually up to intensity x logical CPUs.")
+       "Runaway busy-loop workers oversubscribing the CPU: ramps up to (1 + 2 x intensity) x logical CPUs.")
 def cpu_hog(ctx: Ctx) -> None:
-    target = max(1, round(ctx.intensity * (os.cpu_count() or 1)))
+    # Pilot finding: busy workers <= logical CPUs leave free cores and turbo boost
+    # makes short tasks *faster*; responsiveness only suffers once runnable
+    # threads outnumber cores, so the target oversubscribes the CPU.
+    target = max(1, round((1 + 2 * ctx.intensity) * (os.cpu_count() or 1)))
     wstop = mp.Event()
     workers: list[mp.Process] = []
     try:
@@ -105,33 +108,59 @@ def cpu_hog(ctx: Ctx) -> None:
 
 
 # ------------------------------------------------------------- memory -------
+def commit_available_mb() -> float:
+    """Remaining commit charge (RAM + page file) before allocations start failing."""
+    import ctypes
+
+    class MemStatus(ctypes.Structure):
+        _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+    m = MemStatus()
+    m.dwLength = ctypes.sizeof(MemStatus)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+    return m.ullAvailPageFile / MB
+
+
+COMMIT_SAFETY_MB = 1024  # stop growing if less commit than this is left (no app may fail to allocate)
+
+
 @fault("memory_leak", "memory_leak",
-       "Allocates and touches memory steadily until RAM use reaches 80-97% (by intensity), then holds it.")
+       "Leaks memory until free RAM falls to 150-330 MB (by intensity) and keeps scanning it, "
+       "forcing other applications to be paged out.")
 def memory_leak(ctx: Ctx) -> None:
-    vm = psutil.virtual_memory()
-    target_pct = 80 + 17 * ctx.intensity
-    need = max(target_pct / 100 * vm.total - (vm.total - vm.available), 512 * MB)
+    # Pilot finding: holding 95% RAM with mostly idle pages causes almost no paging
+    # (Windows compresses it). Real leak slowdowns come from memory that is still
+    # in use, so the leaked buffers are scanned continuously.
+    floor_mb = 600 - 450 * ctx.intensity
+    start_avail = psutil.virtual_memory().available / MB
+    need_mb = max(start_avail - floor_mb, 512)
     chunk = 32 * MB
     pages = len(range(0, chunk, 4096))
     chunks: list[bytearray] = []
-    ctx.report(target_pct=round(target_pct, 1), planned_mb=round(need / MB))
-    rr = 0
+    ctx.report(floor_mb=round(floor_mb), planned_mb=round(need_mb),
+               commit_avail_mb=round(commit_available_mb()))
+    stopped_by_safety = False
     while not ctx.done():
-        desired = need * ctx.progress()
-        while (len(chunks) * chunk < desired
-               and psutil.virtual_memory().available > MEMORY_FLOOR_MB * MB
-               and not ctx.stop.is_set()):
+        desired_mb = need_mb * ctx.progress()
+        while (len(chunks) * 32 < desired_mb and not ctx.stop.is_set()
+               and psutil.virtual_memory().available / MB > floor_mb):
+            if commit_available_mb() < COMMIT_SAFETY_MB:
+                stopped_by_safety = True
+                break
             b = bytearray(chunk)
             b[::4096] = b"\x01" * pages  # touch every page so it is really committed
             chunks.append(b)
-        # Keep a rolling subset "hot" so the leaked memory stays resident,
-        # pushing other processes' pages out (the real symptom of a leak).
-        for _ in range(min(8, len(chunks))):
-            c = chunks[rr % len(chunks)]
+        # Scan all leaked memory (like a growing cache that is still being read).
+        for c in chunks:
             c[::4096] = b"\x02" * pages
-            rr += 1
-        ctx.sleep(0.5)
-    ctx.report(allocated_mb=len(chunks) * 32)
+            if ctx.stop.is_set():
+                break
+        ctx.sleep(0.2)
+    ctx.report(allocated_mb=len(chunks) * 32, stopped_by_commit_safety=stopped_by_safety)
     chunks.clear()
 
 
