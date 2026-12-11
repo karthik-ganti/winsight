@@ -20,7 +20,7 @@ import psutil
 from .collectors import EventLogCollector, ProcessCollector, ResponsivenessProbe, SystemCollector
 from .storage import Storage
 
-AGENT_VERSION = "0.2.0"  # 0.2: resume probe
+AGENT_VERSION = "0.3.0"  # 0.2: resume probe; 0.3: live engine + cloud
 log = logging.getLogger("agent")
 
 
@@ -77,8 +77,23 @@ def machine_meta(machine_id: str, run_id: str, cfg: dict) -> list[dict]:
     return [{"key": k, "value": str(v)} for k, v in meta.items()]
 
 
+def enroll_main(argv) -> None:
+    from .cloud import DEFAULT_CONFIG, enroll
+    ap = argparse.ArgumentParser(prog="agent enroll", description="Connect this PC to a WinSight server")
+    ap.add_argument("--server", required=True, help="e.g. https://winsight.example.com")
+    ap.add_argument("--code", required=True, help="enrollment code from the dashboard")
+    ap.add_argument("--config", default=str(DEFAULT_CONFIG))
+    args = ap.parse_args(argv)
+    cfg = enroll(args.server, args.code, Path(args.config), AGENT_VERSION)
+    print(f"enrolled as device {cfg['device_id']}; settings saved to {args.config}")
+
+
 def main(argv=None) -> None:
-    ap = argparse.ArgumentParser(prog="agent", description="WinPerf telemetry agent")
+    import sys
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["enroll"]:
+        return enroll_main(argv[1:])
+    ap = argparse.ArgumentParser(prog="agent", description="WinSight telemetry agent")
     ap.add_argument("--machine-id", default=default_machine_id())
     ap.add_argument("--out", default="data/raw", help="output directory")
     ap.add_argument("--duration", type=float, default=None, help="seconds to run (default: until Ctrl+C)")
@@ -89,6 +104,10 @@ def main(argv=None) -> None:
     ap.add_argument("--top-k", type=int, default=10)
     ap.add_argument("--security-log", action="store_true", help="also read the Security log (needs admin)")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--models", default="models", help="trained models for live inference")
+    ap.add_argument("--no-live", action="store_true", help="collect only, no live inference")
+    ap.add_argument("--cloud-config", default="data/agent_cloud.json")
+    ap.add_argument("--no-actions", action="store_true", help="never execute remote actions")
     args = ap.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -100,8 +119,36 @@ def main(argv=None) -> None:
     storage = Storage(db_path)
     storage.put("meta", machine_meta(args.machine_id, run_id, vars(args)))
 
-    channels = ("System", "Application") + (("Security",) if args.security_log else ())
     stop = threading.Event()
+    live_loop, extra = None, []
+    if not args.no_live:
+        from .live import Engine, LiveBuffer, TeeStorage
+        buffer = LiveBuffer()
+        engine = Engine(Path(args.models), buffer)
+        if engine.ready:
+            storage = TeeStorage(storage, buffer)
+            from .service import LiveLoop
+            live_loop = LiveLoop(engine, storage, stop, out_dir / "incidents.jsonl")
+            extra.append(live_loop)
+        else:
+            log.warning("no trained models in %s - running in collect-only mode", args.models)
+    from .cloud import CloudClient
+    client = CloudClient.from_file(Path(args.cloud_config))
+    if client is not None:
+        from .actions import ActionExecutor
+        from .service import CloudLoop
+        executor = None
+        if not args.no_actions:
+            probe = (lambda: {k: live_loop.last.get(k) for k in ("risk", "state", "cpu_pct", "mem_pct")}
+                     ) if live_loop else None
+            executor = ActionExecutor(client.device_id, client.public_key,
+                                      out_dir / "command_nonces.json", recovery_probe=probe)
+        cloud = CloudLoop(client, live_loop, executor, stop, AGENT_VERSION)
+        if live_loop:
+            live_loop.on_incident = cloud.submit_incident
+        extra.append(cloud)
+
+    channels = ("System", "Application") + (("Security",) if args.security_log else ())
     events = EventLogCollector(channels)
     loops = [
         Loop("system", SystemCollector(), args.system_interval, storage, stop),
@@ -109,18 +156,19 @@ def main(argv=None) -> None:
         Loop("events", events, args.event_interval, storage, stop),
         Loop("probe", ResponsivenessProbe(), args.probe_interval, storage, stop),
     ]
-    for lp in loops:
+    for lp in loops + extra:
         lp.start()
 
-    log.info("agent %s started: machine=%s db=%s channels=%s",
-             AGENT_VERSION, args.machine_id, db_path, events.channels)
+    log.info("agent %s started: machine=%s db=%s channels=%s live=%s cloud=%s",
+             AGENT_VERSION, args.machine_id, db_path, events.channels,
+             live_loop is not None, client.server if client else None)
     t0 = time.time()
     try:
         while not stop.is_set():
             stop.wait(5)
             _write_heartbeat(heartbeat, args.machine_id, run_id, db_path)
             if not args.quiet:
-                _status(loops, storage, time.time() - t0)
+                _status(loops, storage, time.time() - t0, live_loop)
             if args.duration and time.time() - t0 >= args.duration:
                 break
     except KeyboardInterrupt:
@@ -146,7 +194,7 @@ def _write_heartbeat(path: Path, machine_id: str, run_id: str, db_path: Path) ->
     os.replace(tmp, path)
 
 
-def _status(loops, storage, elapsed: float) -> None:
+def _status(loops, storage, elapsed: float, live_loop=None) -> None:
     by = {lp.name: lp for lp in loops}
     s = by["system"].last.get("system", {})
     p = by["probe"].last.get("probe", {})
@@ -154,7 +202,9 @@ def _status(loops, storage, elapsed: float) -> None:
         f"[{elapsed:6.0f}s] cpu={s.get('cpu_pct', 0):5.1f}% mem={s.get('mem_pct', 0):5.1f}% "
         f"diskq={s.get('disk_queue_len') or 0:4.1f} probe={p.get('compute_ms', 0):6.1f}ms/"
         f"{p.get('io_ms') or 0:6.1f}ms events={storage.rows_written['events']} "
-        f"agent={s.get('agent_cpu_pct', 0):.2f}%cpu {s.get('agent_rss_mb', 0):.0f}MB",
+        f"agent={s.get('agent_cpu_pct', 0):.2f}%cpu {s.get('agent_rss_mb', 0):.0f}MB"
+        + (f" | risk={live_loop.last.get('risk', 0):.2f} state={live_loop.last.get('state', '-')} "
+           f"cause={live_loop.last.get('cause', '-')}" if live_loop and live_loop.last else ""),
         flush=True,
     )
 

@@ -1,0 +1,12 @@
+{
+  "name": "WinSight",
+  "short_name": "WinSight",
+  "description": "Explainable Windows performance monitoring",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f6fa",
+  "theme_color": "#1f5fbf",
+  "icons": [
+    { "src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

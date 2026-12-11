@@ -1,0 +1,407 @@
+/* WinSight dashboard - vanilla JS single-page app (hash routing, no build step). */
+"use strict";
+
+const $ = (sel) => document.querySelector(sel);
+const view = $("#view");
+let pollTimer = null;
+let seenIncidents = new Set(JSON.parse(localStorage.getItem("seenIncidents") || "[]"));
+
+const CAUSES = {
+  cpu_runaway: "Runaway CPU process", memory_leak: "Memory leak / exhaustion",
+  disk_bottleneck: "Disk bottleneck", resource_leak: "Handle / thread leak",
+  app_crash: "Application crashes", normal_heavy: "Legitimate heavy workload",
+  suspicious: "Suspicious activity", normal: "No specific cause",
+};
+const KINDS = {
+  predicted: "Slowdown predicted", slowdown: "Slowdown", exhaustion: "Memory exhaustion",
+  failure: "Failures", suspicious: "Suspicious activity",
+};
+const ACTIONS = {
+  suspend: "Suspend (pause) the process", lower_priority: "Lower its priority",
+  resume: "Resume a suspended process", terminate: "End the process",
+};
+
+// ------------------------------------------------------------------ utils --
+function esc(v) {
+  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;",
+    '"': "&quot;", "'": "&#39;" }[c]));
+}
+const pct = (v) => (v == null ? "-" : `${Math.round(v)}%`);
+const ago = (ts) => {
+  if (!ts) return "never";
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 60) return `${Math.round(s)} s ago`;
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return new Date(ts * 1000).toLocaleString();
+};
+const when = (ts) => (ts ? new Date(ts * 1000).toLocaleString() : "-");
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (t.hidden = true), 3500);
+}
+
+async function api(path, opts = {}) {
+  const headers = { "Content-Type": "application/json" };
+  const token = localStorage.getItem("token");
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(path, { ...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  if (res.status === 401 && !path.startsWith("/api/auth")) {
+    localStorage.removeItem("token");
+    location.hash = "#/login";
+    throw new Error("Please log in again");
+  }
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const d = data.detail;
+    throw new Error(Array.isArray(d) ? d.map((x) => x.msg).join("; ") : d || res.statusText);
+  }
+  return data;
+}
+
+// ----------------------------------------------------------------- router --
+const routes = [
+  [/^#\/login$/, viewLogin, false], [/^#\/register$/, viewRegister, false],
+  [/^#\/$/, viewDevices, true], [/^#\/device\/(\w+)$/, viewDevice, true],
+  [/^#\/incidents$/, viewIncidents, true], [/^#\/incident\/(\w+)$/, viewIncident, true],
+  [/^#\/settings$/, viewSettings, true],
+];
+
+async function route() {
+  clearInterval(pollTimer);
+  const hash = location.hash || "#/";
+  const authed = !!localStorage.getItem("token");
+  $("#nav").hidden = !authed;
+  document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === hash));
+  for (const [re, fn, needsAuth] of routes) {
+    const m = hash.match(re);
+    if (!m) continue;
+    if (needsAuth && !authed) return (location.hash = "#/login");
+    try {
+      await fn(...m.slice(1));
+    } catch (e) {
+      view.innerHTML = `<div class="card"><b>Error:</b> ${esc(e.message)}</div>`;
+    }
+    return;
+  }
+  location.hash = authed ? "#/" : "#/login";
+}
+window.addEventListener("hashchange", route);
+$("#logout").addEventListener("click", () => {
+  localStorage.removeItem("token");
+  location.hash = "#/login";
+});
+
+// ------------------------------------------------------------------- auth --
+function authForm(title, register) {
+  view.innerHTML = `
+    <div class="card auth">
+      <h1>${title}</h1>
+      <form id="f">
+        ${register ? '<label>Name <input name="name" autocomplete="name"></label>' : ""}
+        <label>Email <input name="email" type="email" required autocomplete="email"></label>
+        <label>Password <input name="password" type="password" required minlength="8"
+          autocomplete="${register ? "new-password" : "current-password"}"></label>
+        <button class="primary">${register ? "Create account" : "Log in"}</button>
+        <p class="small muted">${register ? 'Have an account? <a href="#/login">Log in</a>'
+                                          : 'New here? <a href="#/register">Create an account</a>'}</p>
+      </form>
+    </div>`;
+  $("#f").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(e.target));
+    try {
+      const r = await api(register ? "/api/auth/register" : "/api/auth/login", { method: "POST", body });
+      localStorage.setItem("token", r.access_token);
+      location.hash = "#/";
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+}
+const viewLogin = () => authForm("Log in", false);
+const viewRegister = () => authForm("Create account", true);
+
+// ---------------------------------------------------------------- devices --
+async function viewDevices() {
+  const render = async () => {
+    const devices = await api("/api/devices");
+    const open = await api("/api/incidents?status=open&limit=20");
+    notifyNew(open);
+    view.innerHTML = `
+      <div class="row spread"><h1>Devices</h1><a class="btn" href="#/settings">+ Add device</a></div>
+      ${open.length ? `<div class="card"><h2>Open incidents</h2>${incidentTable(open, devices)}</div>` : ""}
+      ${devices.length ? `<div class="grid">${devices.map(deviceCard).join("")}</div>`
+                       : `<div class="card empty">No devices yet. Go to <a href="#/settings">Settings</a>
+                          to get an enrollment code for your PC.</div>`}`;
+  };
+  await render();
+  pollTimer = setInterval(() => render().catch(() => {}), 10000);
+}
+
+function deviceCard(d) {
+  const s = d.status || {};
+  return `
+    <a class="card" href="#/device/${esc(d.id)}" style="color:inherit">
+      <div class="row spread"><b>${esc(d.name)}</b><span class="pill ${esc(d.state)}">${esc(d.state)}</span></div>
+      <div class="small muted">${esc(d.hostname)} - seen ${ago(d.last_seen)}</div>
+      <div class="metrics">
+        <div class="metric"><b>${pct(s.cpu_pct)}</b><span>CPU</span></div>
+        <div class="metric"><b>${pct(s.mem_pct)}</b><span>Memory</span></div>
+        <div class="metric"><b>${pct(s.disk_busy_pct)}</b><span>Disk</span></div>
+        <div class="metric"><b>${d.risk == null ? "-" : pct(d.risk * 100)}</b><span>Risk</span></div>
+      </div>
+    </a>`;
+}
+
+async function viewDevice(id) {
+  const render = async () => {
+    const [d, snaps, incs, cmds] = await Promise.all([
+      api(`/api/devices/${id}`), api(`/api/devices/${id}/snapshots?minutes=60`),
+      api(`/api/incidents?device_id=${id}&limit=10`), api(`/api/devices/${id}/commands`)]);
+    const s = d.status || {};
+    const procs = s.top_processes || [];
+    view.innerHTML = `
+      <div class="row spread"><h1>${esc(d.name)}</h1><span class="pill ${esc(d.state)}">${esc(d.state)}</span></div>
+      <div class="card">
+        <div class="small muted">${esc(d.hostname)} - ${esc(d.os)} - agent ${esc(d.agent_version)} - seen ${ago(d.last_seen)}</div>
+        <div class="metrics">
+          <div class="metric"><b>${pct(s.cpu_pct)}</b><span>CPU</span></div>
+          <div class="metric"><b>${pct(s.mem_pct)}</b><span>Memory</span></div>
+          <div class="metric"><b>${pct(s.commit_pct)}</b><span>Commit</span></div>
+          <div class="metric"><b>${d.risk == null ? "-" : pct(d.risk * 100)}</b><span>Slowdown risk</span></div>
+        </div>
+        ${sparkline(snaps)}
+      </div>
+      <div class="card"><h2>Busiest processes</h2>
+        ${procs.length ? `<div class="table-wrap"><table>
+          <tr><th>Process</th><th class="num">PID</th><th class="num">CPU</th><th class="num">Private MB</th><th></th></tr>
+          ${procs.map((p, i) => `<tr><td>${esc(p.name)}</td><td class="num">${p.pid}</td>
+            <td class="num">${pct(p.cpu_pct)}</td><td class="num">${p.private_mb == null ? "-" : Math.round(p.private_mb)}</td>
+            <td><button data-proc="${i}">Act</button></td></tr>`).join("")}
+        </table></div>` : '<p class="muted">No data yet.</p>'}
+      </div>
+      <div class="card"><h2>Recent incidents</h2>${incs.length ? incidentTable(incs) : '<p class="muted">None.</p>'}</div>
+      <div class="card"><h2>Remote actions</h2>${commandTable(cmds)}</div>
+      <p><button class="link" id="del">Remove this device</button></p>`;
+    view.querySelectorAll("[data-proc]").forEach((b) =>
+      b.addEventListener("click", () => actionDialog(id, procs[+b.dataset.proc], null)));
+    $("#del").addEventListener("click", async () => {
+      if (!confirm(`Remove ${d.name}? The agent will stop reporting.`)) return;
+      await api(`/api/devices/${id}`, { method: "DELETE" });
+      location.hash = "#/";
+    });
+  };
+  await render();
+  pollTimer = setInterval(() => { if ($("#modal").hidden) render().catch(() => {}); }, 10000);
+}
+
+function sparkline(snaps) {
+  if (snaps.length < 2) return '<p class="small muted">The chart appears after a few heartbeats.</p>';
+  const W = 600, H = 90, t0 = snaps[0].ts, t1 = snaps[snaps.length - 1].ts || t0 + 1;
+  const x = (t) => ((t - t0) / Math.max(1, t1 - t0)) * W;
+  const path = (key, scale) => snaps.filter((s) => s[key] != null)
+    .map((s, i) => `${i ? "L" : "M"}${x(s.ts).toFixed(1)},${(H - (s[key] * scale / 100) * (H - 4) - 2).toFixed(1)}`)
+    .join("");
+  const series = [["cpu_pct", 1, "var(--brand)", "CPU"], ["mem_pct", 1, "var(--muted)", "Memory"],
+                  ["risk", 100, "var(--bad)", "Risk"]];
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img"
+            aria-label="CPU, memory and risk over the last hour">
+    ${series.map(([k, sc, c]) => `<path class="line" d="${path(k, sc)}" stroke="${c}"/>`).join("")}</svg>
+    <div class="legend">${series.map(([, , c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join("")}
+    <span>last ${Math.round((t1 - t0) / 60)} min</span></div>`;
+}
+
+function commandTable(cmds) {
+  if (!cmds.length) return '<p class="muted">No actions yet.</p>';
+  return `<div class="table-wrap"><table><tr><th>Action</th><th>Target</th><th>Status</th><th>Result</th><th>When</th></tr>
+    ${cmds.map((c) => `<tr><td>${esc(c.action)}</td><td>${esc(c.target.name)} (${c.target.pid})</td>
+      <td>${esc(c.status)}</td><td class="small">${esc(c.result?.detail || "")}
+      ${c.result?.recovered === true ? " - recovered" : c.result?.recovered === false ? " - not recovered yet" : ""}</td>
+      <td class="small">${ago(c.created_at)}</td></tr>`).join("")}</table></div>`;
+}
+
+// -------------------------------------------------------------- incidents --
+function incidentTable(incs, devices) {
+  const names = Object.fromEntries((devices || []).map((d) => [d.id, d.name]));
+  return `<div class="table-wrap"><table><tr><th>What</th><th>Likely cause</th><th>Status</th><th>Started</th></tr>
+    ${incs.map((i) => `<tr>
+      <td><a href="#/incident/${esc(i.id)}">${esc(KINDS[i.kind] || i.kind)}</a>
+          ${names[i.device_id] ? `<div class="small muted">${esc(names[i.device_id])}</div>` : ""}</td>
+      <td>${esc(CAUSES[i.cause] || i.cause || "-")}${i.uncertain ? ' <span class="small muted">(uncertain)</span>' : ""}</td>
+      <td><span class="pill ${esc(i.status)}">${esc(i.status)}</span></td>
+      <td class="small">${ago(i.started_at)}</td></tr>`).join("")}</table></div>`;
+}
+
+async function viewIncidents() {
+  const [incs, devices] = await Promise.all([api("/api/incidents?limit=100"), api("/api/devices")]);
+  view.innerHTML = `<h1>Incidents</h1><div class="card">${incs.length ? incidentTable(incs, devices)
+    : '<p class="empty">No incidents recorded.</p>'}</div>`;
+}
+
+async function viewIncident(id) {
+  const i = await api(`/api/incidents/${id}`);
+  const ev = i.evidence || {};
+  const top = ev.top_process;
+  const group = ev.process_group;
+  const maxAbs = Math.max(1e-9, ...(i.explanation || []).map((f) => Math.abs(f.shap)));
+  view.innerHTML = `
+    <div class="row spread"><h1>${esc(KINDS[i.kind] || i.kind)}</h1><span class="pill ${esc(i.status)}">${esc(i.status)}</span></div>
+    <div class="card">
+      <p><b>${esc(i.summary)}</b></p>
+      <div class="row small muted"><span>Started ${when(i.started_at)}</span>
+        ${i.ended_at ? `<span>Ended ${when(i.ended_at)}</span>` : ""}</div>
+      <div class="metrics">
+        <div class="metric"><b>${esc(CAUSES[i.cause] || i.cause || "-")}</b><span>Likely cause</span></div>
+        <div class="metric"><b>${i.confidence == null ? "-" : pct(i.confidence * 100)}</b><span>Confidence</span></div>
+        <div class="metric"><b>${i.risk == null ? "-" : pct(i.risk * 100)}</b><span>Slowdown risk</span></div>
+        <div class="metric"><b>${i.uncertain ? "Yes" : "No"}</b><span>Uncertain</span></div>
+      </div>
+      ${i.uncertain ? `<p class="small">The evidence is not strong enough for a confident diagnosis.
+        ${ev.candidates?.length ? `Possible causes: <b>${ev.candidates.map((c) => esc(CAUSES[c] || c)).join(", ")}</b>.`
+                                 : "Treat the cause as a hint."}</p>` : ""}
+      ${i.status === "open" ? '<button id="ack">Acknowledge</button>' : ""}
+    </div>
+    <div class="card"><h2>Why the model thinks so</h2>
+      <p class="small muted">Signals that pushed the diagnosis towards (red) or away from (green) this cause (SHAP).</p>
+      ${(i.explanation || []).map((f) => `<div class="factor">
+        <div>${esc(f.label || f.feature)} <span class="small muted">= ${f.value == null ? "-" : esc(typeof f.value === "number" ? +f.value.toFixed(2) : f.value)}</span></div>
+        <div class="track"><i class="${f.shap >= 0 ? "up" : "down"}" style="width:${(Math.abs(f.shap) / maxAbs) * 50}%"></i></div>
+      </div>`).join("") || '<p class="muted">No explanation available.</p>'}
+    </div>
+    <div class="card"><h2>Evidence</h2>
+      ${top ? `<p>Most involved process: <b>${esc(top.name)}</b>${top.pid ? ` (PID ${top.pid})` : ""}
+        ${top.cpu_pct != null ? `- CPU ${pct(top.cpu_pct)}` : ""}
+        ${top.mem_growth_mb ? `- memory +${Math.round(top.mem_growth_mb)} MB/min` : ""}
+        ${top.handle_growth ? `- handles +${Math.round(top.handle_growth)}/min` : ""}
+        ${top.restarts ? `- ${top.restarts} restarts` : ""}</p>` : ""}
+      ${group ? `<p class="small">${group.count} processes named <b>${esc(group.name)}</b>
+        use ${pct(group.cpu_pct_total)} CPU together.</p>` : ""}
+      ${timelineTable(ev.timeline)}
+    </div>
+    <div class="card"><h2>What you can do</h2>
+      <ul class="recs">${(i.recommendations || []).map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
+      ${top && top.pid ? `<p><button class="primary" id="act">Take action on ${esc(top.name)}...</button></p>` : ""}
+      ${i.commands?.length ? commandTable(i.commands) : ""}
+    </div>`;
+  $("#ack")?.addEventListener("click", async () => {
+    await api(`/api/incidents/${id}/ack`, { method: "POST" });
+    route();
+  });
+  $("#act")?.addEventListener("click", () => actionDialog(i.device_id, { ...top, group }, id));
+}
+
+function timelineTable(tl) {
+  if (!tl || !tl.length) return "";
+  const rows = tl.slice(-12);
+  return `<details><summary class="small">Timeline (${tl.length} checks)</summary><div class="table-wrap"><table>
+    <tr><th>Time</th><th>State</th><th class="num">Risk</th><th>Cause</th></tr>
+    ${rows.map((r) => `<tr><td class="small">${new Date(r.ts * 1000).toLocaleTimeString()}</td>
+      <td>${esc(r.state)}</td><td class="num">${pct(r.risk * 100)}</td><td>${esc(CAUSES[r.cause] || r.cause)}</td></tr>`).join("")}
+  </table></div></details>`;
+}
+
+// ----------------------------------------------------------------- action --
+function actionDialog(deviceId, proc, incidentId) {
+  const m = $("#modal");
+  const canTree = proc.group && proc.group.count > 1;
+  m.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="mt">
+    <h2 id="mt">Action on ${esc(proc.name)} (PID ${proc.pid})</h2>
+    <form id="af">
+      <label>Action <select name="action">${Object.entries(ACTIONS)
+        .map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></label>
+      ${canTree ? `<label class="row" style="font-weight:400"><input type="checkbox" name="tree">
+        Also apply to its child processes</label>` : ""}
+      <p class="small muted">The agent double-checks the request: protected system processes, other users'
+        processes and the agent itself are always refused. Commands expire after 5 minutes.</p>
+      <label class="row" style="font-weight:400"><input type="checkbox" name="confirm" required>
+        I understand this changes a running program on my PC.</label>
+      <div class="row"><button type="button" id="cancel">Cancel</button>
+        <button class="danger" id="send">Send</button></div>
+    </form></div>`;
+  m.hidden = false;
+  const close = () => { m.hidden = true; m.innerHTML = ""; };
+  $("#cancel").addEventListener("click", close);
+  m.addEventListener("click", (e) => { if (e.target === m) close(); }, { once: true });
+  $("#af").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      await api(`/api/devices/${deviceId}/commands`, { method: "POST", body: {
+        action: f.get("action"), pid: proc.pid, process_name: proc.name, create_time: proc.create_time ?? null,
+        tree: f.get("tree") === "on", incident_id: incidentId, confirm: f.get("confirm") === "on" } });
+      close();
+      toast("Sent. The agent picks it up within ~15 s.");
+      route();
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+}
+
+// --------------------------------------------------------------- settings --
+async function viewSettings() {
+  const [me, cfg] = await Promise.all([api("/api/me"), api("/api/config")]);
+  view.innerHTML = `
+    <h1>Settings</h1>
+    <div class="card"><h2>Add a device</h2>
+      <form id="ef" class="row"><input name="device_name" placeholder="Device name, e.g. My laptop" required>
+        <button class="primary">Get enrollment code</button></form>
+      <div id="code"></div>
+    </div>
+    <div class="card"><h2>Alerts</h2>
+      <form id="alf">
+        <label>Telegram chat ID ${cfg.telegram ? "" : '<span class="small muted">(Telegram is not configured on the server)</span>'}
+          <input name="telegram_chat_id" value="${esc(me.telegram_chat_id || "")}" placeholder="e.g. 123456789"></label>
+        <p class="small muted">Message the WinSight bot on Telegram, then paste the chat ID it replies with.</p>
+        <label class="row" style="font-weight:400"><input type="checkbox" name="email_alerts" ${me.email_alerts ? "checked" : ""}>
+          E-mail alerts to ${esc(me.email)} ${cfg.email ? "" : '<span class="small muted">(e-mail is not configured on the server)</span>'}</label>
+        <label class="row" style="font-weight:400"><input type="checkbox" id="push">
+          Browser notifications on this device</label>
+        <button class="primary">Save</button>
+      </form>
+    </div>`;
+  $("#push").checked = "Notification" in window && Notification.permission === "granted";
+  $("#push").addEventListener("change", async (e) => {
+    if (e.target.checked && "Notification" in window) {
+      const p = await Notification.requestPermission();
+      e.target.checked = p === "granted";
+    }
+  });
+  $("#ef").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const r = await api("/api/devices/enroll-code", { method: "POST", body: Object.fromEntries(new FormData(e.target)) });
+    $("#code").innerHTML = `<p>Enrollment code (valid 15 minutes, single use):</p><div class="code">${esc(r.code)}</div>
+      <p class="small">On the PC, in the WinSight folder, run:</p>
+      <pre>python -m agent enroll --server ${esc(location.origin)} --code ${esc(r.code)}
+python -m agent</pre>`;
+  });
+  $("#alf").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    await api("/api/me/alerts", { method: "PUT", body: {
+      telegram_chat_id: f.get("telegram_chat_id"), email_alerts: f.get("email_alerts") === "on" } });
+    toast("Saved");
+  });
+}
+
+// ---------------------------------------------------- local notifications --
+async function notifyNew(open) {
+  const fresh = open.filter((i) => !seenIncidents.has(i.id));
+  fresh.forEach((i) => seenIncidents.add(i.id));
+  localStorage.setItem("seenIncidents", JSON.stringify([...seenIncidents].slice(-500)));
+  if (!fresh.length || !("Notification" in window) || Notification.permission !== "granted") return;
+  const reg = await navigator.serviceWorker?.getRegistration();
+  for (const i of fresh) {
+    const title = `WinSight: ${KINDS[i.kind] || i.kind}`;
+    const opts = { body: i.summary, tag: i.id, data: { url: `/#/incident/${i.id}` } };
+    reg ? reg.showNotification(title, opts) : new Notification(title, opts);
+  }
+}
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+route();

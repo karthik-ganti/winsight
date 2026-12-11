@@ -297,12 +297,9 @@ def event_counts(events: pd.DataFrame, pevents: pd.DataFrame, ends: np.ndarray,
     return out
 
 
-def build_windows(tl: pd.DataFrame, run: dict, window: int, step: int) -> pd.DataFrame:
-    if len(tl) < window + 1:
-        return pd.DataFrame()
-    sec = tl.index.to_numpy()
-    idx = np.arange(window - 1, len(tl), step)
-    ends = sec[idx]
+def window_features(tl: pd.DataFrame, run: dict, idx: np.ndarray, window: int) -> pd.DataFrame:
+    """Features for windows ending at timeline rows `idx`. Shared by training and the live agent."""
+    ends = tl.index.to_numpy()[idx]
 
     def stack(cols):
         v = tl[cols].to_numpy(dtype=float)
@@ -312,11 +309,45 @@ def build_windows(tl: pd.DataFrame, run: dict, window: int, step: int) -> pd.Dat
     feats.update(window_stats(stack(SYS_COLS), SYS_COLS, "m__"))
     feats.update(window_stats(stack(PROC_COLS), PROC_COLS, "p__"))
     feats.update(window_stats(stack(PROBE_COLS), PROBE_COLS, "q__"))
+    feats.update(deviation_features(tl, idx, window))
     feats.update(per_process_growth(run["processes"], ends, window))
     feats.update(event_counts(run["events"], run["proc_events"], ends, window))
+    return pd.DataFrame(feats)
 
+
+DEV_BASELINE_S = 240  # "normal for this machine right now" = median of the 4 minutes before the window
+
+
+def deviation_features(tl: pd.DataFrame, idx: np.ndarray, window: int) -> dict[str, np.ndarray]:
+    """How far the current level is from this machine's own recent normal.
+
+    Absolute levels (e.g. 140k handles) differ between machines and drift with
+    whatever the user has open; the change relative to the preceding minutes is
+    what a fault produces, and it transfers across machines.
+    """
+    out = {}
+    for prefix, cols in (("m__", SYS_COLS), ("p__", PROC_COLS)):
+        v = tl[cols]
+        base = v.rolling(DEV_BASELINE_S, min_periods=30).median().shift(window)
+        spread = (v.rolling(DEV_BASELINE_S, min_periods=30).quantile(0.9)
+                  - v.rolling(DEV_BASELINE_S, min_periods=30).quantile(0.1)).shift(window)
+        cur = v.rolling(5, min_periods=1).mean()
+        dev = (cur - base).to_numpy()[idx]
+        z = ((cur - base) / (spread + 1e-6 + 0.05 * base.abs())).to_numpy()[idx]
+        for i, c in enumerate(cols):
+            out[f"{prefix}{c}__dev"] = dev[:, i]
+            out[f"{prefix}{c}__z"] = np.clip(z[:, i], -50, 50)
+    return out
+
+
+def build_windows(tl: pd.DataFrame, run: dict, window: int, step: int) -> pd.DataFrame:
+    if len(tl) < window + 1:
+        return pd.DataFrame()
+    sec = tl.index.to_numpy()
+    idx = np.arange(window - 1, len(tl), step)
+    ends = sec[idx]
     at = tl.iloc[idx]
-    df = pd.DataFrame(feats)
+    df = window_features(tl, run, idx, window)
     keep = (at.phase != "excluded").to_numpy()
     df.insert(0, "t", ends)
     meta = {

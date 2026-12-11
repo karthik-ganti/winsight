@@ -132,7 +132,8 @@ def create_command(device_id: str, body: CommandIn, request: Request,
     s = request.app.state.settings
     cmd = Command(device_id=device.id, user_id=user.id, incident_id=body.incident_id,
                   action=body.action,
-                  target={"pid": body.pid, "name": body.process_name, "create_time": body.create_time},
+                  target={"pid": body.pid, "name": body.process_name, "create_time": body.create_time,
+                          "tree": body.tree},
                   expires_at=time.time() + s.command_ttl_s, signature="")
     db.add(cmd)
     db.flush()

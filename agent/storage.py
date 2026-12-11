@@ -52,6 +52,12 @@ SCHEMA: dict[str, list[tuple[str, str]]] = {
         ("provider", "TEXT"), ("event_id", "INTEGER"), ("level", "INTEGER"),
         ("task", "INTEGER"), ("pid", "INTEGER"), ("message", "TEXT"),
     ],
+    # Live engine output (one row per evaluation) - lets the live system be evaluated offline.
+    "assessments": [
+        ("ts", "REAL"), ("risk", "REAL"), ("state", "TEXT"), ("cause", "TEXT"),
+        ("confidence", "REAL"), ("uncertain", "INTEGER"), ("slow", "INTEGER"), ("exhausted", "INTEGER"),
+        ("incident_id", "TEXT"),
+    ],
     # Responsiveness probe: ground-truth signal for "the machine feels slow".
     "probe": [
         ("ts", "REAL"), ("compute_ms", "REAL"), ("io_ms", "REAL"),

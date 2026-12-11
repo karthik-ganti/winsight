@@ -88,6 +88,7 @@ class CommandIn(BaseModel):
     pid: int = Field(gt=4)  # never the System / Idle processes
     process_name: str = Field(max_length=200)
     create_time: float | None = None  # guards against PID reuse
+    tree: bool = False  # also apply to the process's children (e.g. a runaway worker pool)
     incident_id: str | None = None
     confirm: bool = False
 

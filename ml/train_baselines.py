@@ -122,7 +122,25 @@ def early_warning(win: pd.DataFrame, tl: pd.DataFrame, horizon: int, figdir: Pat
             r = ew_metrics(d, y, p, 0.5, onsets, horizon)
             r["train_s"] = round(time.time() - t0, 1)
             results["models"][f"{mname}[{fs_name}]"] = r
+            if mname == "xgboost" and fs_name == "M+P+E":
+                thr = tune_threshold(d, y, p, onsets, horizon)
+                results["warn_threshold"] = thr
+                results["models"][f"xgboost[M+P+E] @ tuned {thr:.2f}"] = ew_metrics(d, y, p, thr, onsets, horizon)
     return results
+
+
+def tune_threshold(d, y, p, onsets, horizon, max_false_per_h: float = 2.0) -> float:
+    """Highest-F1 alarm threshold whose false-alarm rate stays within budget (on OOF scores).
+
+    Note: tuned on the same OOF scores it is reported on, so the tuned row is slightly
+    optimistic; the untuned 0.5 row is the honest comparison.
+    """
+    scored = []
+    for thr in np.arange(0.2, 0.96, 0.05):
+        m = ew_metrics(d, y, p, thr, onsets, horizon)
+        scored.append(((m["false_alarms_per_h"] or 0) <= max_false_per_h, m["f1"], float(round(thr, 2))))
+    within = [s for s in scored if s[0]]
+    return max(within or scored, key=lambda s: s[1])[2]  # best F1 in budget, else best F1 overall
 
 
 def degradation_onsets(tl: pd.DataFrame, quiet: int = 60) -> pd.DataFrame:
@@ -197,9 +215,37 @@ def root_cause(win: pd.DataFrame, figdir: Path) -> dict:
             }
             if mname == "xgboost" and fs_name == "M+P+E":
                 best = pred
+                results["conformal"] = conformal_report(p, y, groups)
     if best is not None:
         plot_confusion(y, best, enc.classes_, figdir / "rca_confusion_xgb.png")
     return results
+
+
+def conformal_report(p: np.ndarray, y: np.ndarray, groups: np.ndarray, alpha: float = 0.1) -> dict:  # noqa: E501
+    """Split-conformal prediction sets for the diagnosis.
+
+    The threshold is calibrated on half of the sessions and evaluated on the other half,
+    so the reported coverage is honest. A diagnosis is 'certain' only when the set
+    holds exactly one class; otherwise the system says 'uncertain' and lists candidates.
+    """
+    sess = np.unique(groups)
+    rng = np.random.default_rng(SEED)
+    cal_s = set(rng.choice(sess, size=len(sess) // 2, replace=False))
+    cal = np.array([g in cal_s for g in groups])
+    scores = 1 - p[cal, y[cal]]
+    n = cal.sum()
+    q = float(np.quantile(scores, min(1.0, np.ceil((n + 1) * (1 - alpha)) / n), method="higher"))
+    test = ~cal
+    sets = p[test] >= 1 - q
+    covered = sets[np.arange(test.sum()), y[test]]
+    single = sets.sum(1) == 1
+    # final threshold for deployment: calibrated on all OOF scores
+    q_all = float(np.quantile(1 - p[np.arange(len(y)), y],
+                              min(1.0, np.ceil((len(y) + 1) * (1 - alpha)) / len(y)), method="higher"))
+    return {"alpha": alpha, "qhat": round(q_all, 4), "test_coverage": float(covered.mean()),
+            "avg_set_size": float(sets.sum(1).mean()), "singleton_rate": float(single.mean()),
+            "singleton_accuracy": float((p[test][single].argmax(1) == y[test][single]).mean())
+            if single.any() else None}
 
 
 def plot_confusion(y, pred, classes, path: Path) -> None:
@@ -297,6 +343,13 @@ def write_report(res: dict, path: Path) -> None:
         for name, r in rc["models"].items():
             L.append(f"| {name} | {r['macro_f1']:.3f} | {r['accuracy']:.3f} | "
                      f"{r['coverage_at_conf']:.1%} | {_f(r['accuracy_when_confident'])} |")
+        cf = rc.get("conformal")
+        if cf:
+            L += ["", f"**Confidence-aware diagnosis (split conformal, alpha = {cf['alpha']}):** "
+                  f"prediction sets contain the true cause {cf['test_coverage']:.1%} of the time on held-out "
+                  f"sessions (target {1 - cf['alpha']:.0%}); average set size {cf['avg_set_size']:.2f}; "
+                  f"{cf['singleton_rate']:.1%} of diagnoses are a single cause, and those are correct "
+                  f"{_f(cf['singleton_accuracy'])} of the time. All other cases are reported as *uncertain*."]
         L += ["", "![confusion](figures/rca_confusion_xgb.png)", ""]
     ex = res.get("explanations", {})
     for key, title in (("early_warning_top", "Top early-warning features (SHAP)"),
@@ -304,6 +357,20 @@ def write_report(res: dict, path: Path) -> None:
         if key in ex:
             L += [f"## {title}", ""] + [f"{i + 1}. `{n}` ({v})" for i, (n, v) in enumerate(ex[key][:10])] + [""]
     path.write_text("\n".join(L), encoding="utf8")
+
+
+def export_live_meta(res: dict, data_dir: Path, modeldir: Path) -> None:
+    """Settings the live agent must use so it behaves as evaluated here."""
+    ew, rc = res["early_warning"], res["root_cause"]
+    meta = {"generated": time.strftime("%Y-%m-%d %H:%M"), "horizon": res["horizon"],
+            "warn_risk": ew.get("warn_threshold", 0.5), "abstain_conf": ABSTAIN_CONF}
+    if rc.get("conformal"):
+        meta["conformal_qhat"] = rc["conformal"]["qhat"]
+    base_file = data_dir / "probe_baseline.json"
+    if base_file.exists():  # fallback only; the agent learns its own baseline online
+        bases = json.loads(base_file.read_text())
+        meta["probe_baseline"] = next(iter(bases.values()), None)
+    (modeldir / "live_meta.json").write_text(json.dumps(meta, indent=2))
 
 
 def _f(v, nd=3):
@@ -336,6 +403,7 @@ def main(argv=None) -> None:
     print("final models + SHAP ...")
     res["explanations"] = fit_final_and_explain(win, args.horizon, figdir, modeldir)
 
+    export_live_meta(res, Path(args.data), modeldir)
     Path(args.reports, "baselines.json").write_text(json.dumps(res, indent=2, default=str))
     write_report(res, Path(args.reports) / "baselines.md")
     print(Path(args.reports, "baselines.md").read_text(encoding="utf8"))
