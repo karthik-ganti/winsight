@@ -72,6 +72,13 @@ python -m agent                                                        # now rep
 
 Details, configuration and the security model are in [server/README.md](server/README.md).
 
+To keep the agent running in the background on a monitored PC (hidden, starts at every logon,
+keeps 72 h of telemetry in `%LOCALAPPDATA%\WinSight`):
+
+```powershell
+python -m agent install      # also: status, uninstall
+```
+
 ## Tests
 
 ```powershell

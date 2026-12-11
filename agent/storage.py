@@ -66,6 +66,9 @@ SCHEMA: dict[str, list[tuple[str, str]]] = {
 }
 
 
+PRUNE = "__prune__"
+
+
 class Storage:
     def __init__(self, path: Path, flush_interval: float = 1.0):
         self.path = Path(path)
@@ -81,11 +84,26 @@ class Storage:
         if rows:
             self._q.put((table, rows))
 
+    def prune(self, before_ts: float) -> None:
+        """Delete rows older than `before_ts` (bounded disk use for always-on installs).
+
+        SQLite reuses the freed pages, so the file stops growing once it reaches the
+        retention size.
+        """
+        self._q.put((PRUNE, before_ts))
+
     def close(self) -> None:
         self._stop.set()
         self._thread.join(timeout=10)
 
     # -- writer thread -------------------------------------------------------
+    @staticmethod
+    def _add(batch: dict, table: str, rows) -> None:
+        if table == PRUNE:
+            batch.setdefault(PRUNE, []).append(rows)  # rows = cutoff timestamp
+        else:
+            batch.setdefault(table, []).extend(rows)
+
     def _run(self) -> None:
         conn = sqlite3.connect(self.path)
         conn.execute("PRAGMA journal_mode=WAL")
@@ -100,12 +118,18 @@ class Storage:
             batch: dict[str, list[dict]] = {}
             try:
                 table, rows = self._q.get(timeout=self._flush_interval)
-                batch.setdefault(table, []).extend(rows)
+                self._add(batch, table, rows)
                 while True:  # drain whatever else is queued
                     table, rows = self._q.get_nowait()
-                    batch.setdefault(table, []).extend(rows)
+                    self._add(batch, table, rows)
             except queue.Empty:
                 pass
+            cutoff = batch.pop(PRUNE, None)
+            if cutoff:
+                for t, cols in SCHEMA.items():
+                    if cols[0][0] == "ts":
+                        conn.execute(f"DELETE FROM {t} WHERE ts < ?", (max(cutoff),))
+                conn.commit()
             for table, rows in batch.items():
                 cols = [c for c, _ in SCHEMA[table]]
                 verb = "INSERT OR REPLACE" if table == "meta" else "INSERT"

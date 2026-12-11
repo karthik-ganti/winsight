@@ -4,6 +4,8 @@ Usage:
     python -m agent                       # run until Ctrl+C
     python -m agent --duration 600        # run for 10 minutes
     python -m agent --machine-id laptop2 --out data/raw
+    python -m agent enroll --server URL --code CODE   # connect to a WinSight server
+    python -m agent install | uninstall | status     # start hidden at every logon
 """
 import argparse
 import json
@@ -93,6 +95,9 @@ def main(argv=None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["enroll"]:
         return enroll_main(argv[1:])
+    if argv[:1] and argv[0] in ("install", "uninstall", "status"):
+        from .autostart import autostart_main
+        return autostart_main(argv)
     ap = argparse.ArgumentParser(prog="agent", description="WinSight telemetry agent")
     ap.add_argument("--machine-id", default=default_machine_id())
     ap.add_argument("--out", default="data/raw", help="output directory")
@@ -108,9 +113,19 @@ def main(argv=None) -> None:
     ap.add_argument("--no-live", action="store_true", help="collect only, no live inference")
     ap.add_argument("--cloud-config", default="data/agent_cloud.json")
     ap.add_argument("--no-actions", action="store_true", help="never execute remote actions")
+    ap.add_argument("--retention-hours", type=float, default=0,
+                    help="delete telemetry older than this (0 = keep everything, for data collection)")
+    ap.add_argument("--log-file", default=None, help="log to this file (rotated) instead of the console")
     args = ap.parse_args(argv)
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+    if args.log_file:
+        from logging.handlers import RotatingFileHandler
+        Path(args.log_file).parent.mkdir(parents=True, exist_ok=True)
+        logging.basicConfig(level=logging.INFO, format=fmt, handlers=[
+            RotatingFileHandler(args.log_file, maxBytes=5_000_000, backupCount=2, encoding="utf-8")])
+    else:
+        logging.basicConfig(level=logging.INFO, format=fmt)
 
     run_id = time.strftime("%Y%m%d-%H%M%S")
     out_dir = Path(args.out) / args.machine_id
@@ -163,10 +178,14 @@ def main(argv=None) -> None:
              AGENT_VERSION, args.machine_id, db_path, events.channels,
              live_loop is not None, client.server if client else None)
     t0 = time.time()
+    next_housekeeping = t0 + 60
     try:
         while not stop.is_set():
             stop.wait(5)
             _write_heartbeat(heartbeat, args.machine_id, run_id, db_path)
+            if args.retention_hours and time.time() >= next_housekeeping:
+                next_housekeeping = time.time() + 3600
+                _housekeeping(storage, out_dir, db_path, args.retention_hours * 3600)
             if not args.quiet:
                 _status(loops, storage, time.time() - t0, live_loop)
             if args.duration and time.time() - t0 >= args.duration:
@@ -185,6 +204,22 @@ def main(argv=None) -> None:
         except OSError:
             pass
         log.info("stopped. rows written: %s", storage.rows_written)
+
+
+def _housekeeping(storage, out_dir: Path, current_db: Path, keep_s: float) -> None:
+    """Bounded disk use: prune old rows in the current DB, delete old run DBs."""
+    cutoff = time.time() - keep_s
+    storage.prune(cutoff)
+    for f in out_dir.glob("*.db"):
+        if f == current_db:
+            continue
+        try:
+            if f.stat().st_mtime < cutoff:
+                for g in (f, f.with_name(f.name + "-wal"), f.with_name(f.name + "-shm")):
+                    g.unlink(missing_ok=True)
+                log.info("retention: deleted %s", f.name)
+        except OSError as exc:
+            log.warning("retention: could not delete %s: %s", f.name, exc)
 
 
 def _write_heartbeat(path: Path, machine_id: str, run_id: str, db_path: Path) -> None:
