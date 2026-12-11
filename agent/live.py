@@ -98,7 +98,8 @@ class LiveBuffer:
         with self._lock:
             q = self._rows[table]
             q.extend(rows)
-            cutoff = time.time() - self.keep_s
+            # Relative to the newest row (= now when live), so recorded sessions can be replayed.
+            cutoff = (q[-1].get("ts") or time.time()) - self.keep_s
             while q and (q[0].get("ts") or 0) < cutoff:
                 q.popleft()
 
@@ -218,16 +219,30 @@ class Engine:
 
     def explain(self, a: dict, top: int = 6) -> list:
         """Top SHAP factors for the diagnosed cause (signed, human-readable)."""
-        import shap
-        if "rc" not in self._explainers:
-            self._explainers["rc"] = shap.TreeExplainer(self.rc["model"])
-        sv = np.asarray(self._explainers["rc"].shap_values(a["_X_rc"]))
-        vals = sv[0, :, a["_k"]] if sv.ndim == 3 else sv[0]
+        vals = self._contribs(self.rc["model"], a["_X_rc"], a["_k"])
         cols = self.rc["features"]
         order = np.argsort(-np.abs(vals))[:top]
         xrow = a["_X_rc"].iloc[0]
         return [{"feature": cols[i], "label": humanize(cols[i]), "shap": round(float(vals[i]), 4),
                  "value": _f(xrow.iloc[i])} for i in order]
+
+    def _contribs(self, model, X: pd.DataFrame, k: int) -> np.ndarray:
+        """Exact TreeSHAP values of one row for class k.
+
+        XGBoost models use the booster's built-in TreeSHAP (identical to shap.TreeExplainer,
+        without importing the shap package, which costs ~55 MB in the agent). Other models
+        fall back to shap.
+        """
+        if hasattr(model, "get_booster"):
+            import xgboost as xgb
+            c = model.get_booster().predict(xgb.DMatrix(X), pred_contribs=True)
+            return c[0, k, :-1] if c.ndim == 3 else c[0, :-1]  # last column is the bias term
+        import shap
+        key = id(model)
+        if key not in self._explainers:
+            self._explainers[key] = shap.TreeExplainer(model)
+        sv = np.asarray(self._explainers[key].shap_values(X))
+        return sv[0, :, k] if sv.ndim == 3 else sv[0]
 
     # ----------------------------------------------------------- incidents --
     def update_incident(self, a: dict) -> tuple[dict | None, bool]:
