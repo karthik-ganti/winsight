@@ -20,3 +20,4 @@ requests>=2.31
 pytest>=8
 httpx>=0.27
 uvicorn>=0.30
+pywebpush>=2.0

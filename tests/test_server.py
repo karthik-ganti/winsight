@@ -160,3 +160,83 @@ def test_users_are_isolated(env):
                        json={"action": "suspend", "pid": 999, "process_name": "x", "confirm": True},
                        headers=b).status_code == 404
     assert client.get("/api/devices", headers=b).json() == []
+
+
+def _browser_keys():
+    """A fake browser's Web Push keys (P-256 public key + 16-byte auth secret)."""
+    import base64
+    import os
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    pub = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()  # noqa: E731
+    return {"p256dh": b64(pub), "auth": b64(os.urandom(16))}
+
+
+def test_web_push_subscription_and_alert(env):
+    client, sent = env
+    auth = register(client)
+    key = client.get("/api/push/key").json()["public_key"]
+    assert len(key) == 87  # 65-byte uncompressed P-256 point, base64url
+    sub = {"endpoint": "https://push.example.com/abc", "keys": _browser_keys()}
+    assert client.post("/api/push/subscribe", json=sub).status_code == 401
+    assert client.post("/api/push/subscribe", json={**sub, "endpoint": "http://insecure"},
+                       headers=auth).status_code == 422
+    assert client.post("/api/push/subscribe", json=sub, headers=auth).status_code == 201
+    assert client.post("/api/push/subscribe", json=sub, headers=auth).status_code == 201  # idempotent
+
+    pushed = []
+    client.app.state.alert_senders["push"] = (
+        lambda key_path, subject, info, payload: pushed.append((info, payload)) or (True, "sent", False))
+    dev = enroll(client, auth)
+    inc = {"agent_incident_id": "p1", "kind": "slowdown", "started_at": time.time(), "cause": "disk_bottleneck"}
+    r = agent_post(client, dev, "/api/agent/incidents", inc)
+    assert r.json()["alerted"] == ["push"]
+    assert len(pushed) == 1 and pushed[0][0]["endpoint"] == sub["endpoint"]
+    assert pushed[0][1]["url"].startswith("/#/incident/") and "Slowdown" in pushed[0][1]["title"]
+
+    # A subscription the push service reports as gone (410) is removed.
+    client.app.state.settings.alert_cooldown_s = 0
+    client.app.state.alert_senders["push"] = lambda *a: (False, "410: gone", True)
+    assert agent_post(client, dev, "/api/agent/incidents", {**inc, "agent_incident_id": "p2"}).json()["alerted"] == []
+    client.app.state.alert_senders["push"] = lambda *a: pushed.append(a) or (True, "sent", False)
+    agent_post(client, dev, "/api/agent/incidents", {**inc, "agent_incident_id": "p3"})
+    assert len(pushed) == 1  # no subscriptions left
+
+    assert client.post("/api/push/unsubscribe", json={"endpoint": sub["endpoint"]}, headers=auth).status_code == 200
+
+
+def test_send_push_encrypts_and_signs(tmp_path, monkeypatch):
+    """Real pywebpush path (VAPID JWT + RFC 8291 encryption) with the HTTP call intercepted."""
+    import requests
+
+    from server.push import load_or_create_vapid, send_push
+    key_path = tmp_path / "vapid.pem"
+    load_or_create_vapid(key_path)
+    captured = {}
+
+    def fake_post(url, data=None, headers=None, timeout=None, **kw):
+        captured.update(url=url, data=data, headers=headers)
+        r = requests.Response()
+        r.status_code = 201
+        return r
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    info = {"endpoint": "https://fcm.googleapis.com/fcm/send/xyz", "keys": _browser_keys()}
+    ok, detail, gone = send_push(key_path, "mailto:admin@example.com", info, {"title": "t", "body": "secret"})
+    assert ok and not gone, detail
+    assert captured["url"] == info["endpoint"]
+    assert captured["headers"]["authorization"].startswith("vapid t=")
+    assert b"secret" not in captured["data"]  # payload is encrypted for the browser
+
+    def gone_post(url, **kw):
+        r = requests.Response()
+        r.status_code = 410
+        r._content = b"expired"
+        return r
+
+    monkeypatch.setattr(requests, "post", gone_post)
+    ok, detail, gone = send_push(key_path, "mailto:admin@example.com", info, {"title": "t"})
+    assert not ok and gone

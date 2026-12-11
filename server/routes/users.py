@@ -54,4 +54,4 @@ def update_alerts(body: AlertSettingsIn, user: User = Depends(current_user), db:
 @router.get("/config")
 def public_config(request: Request):
     s = request.app.state.settings
-    return {"telegram": bool(s.telegram_bot_token), "email": bool(s.smtp_host)}
+    return {"telegram": bool(s.telegram_bot_token), "email": bool(s.smtp_host), "push": True}

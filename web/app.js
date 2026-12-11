@@ -365,11 +365,20 @@ async function viewSettings() {
         <button class="primary">Save</button>
       </form>
     </div>`;
-  $("#push").checked = "Notification" in window && Notification.permission === "granted";
-  $("#push").addEventListener("change", async (e) => {
-    if (e.target.checked && "Notification" in window) {
-      const p = await Notification.requestPermission();
-      e.target.checked = p === "granted";
+  const pushBox = $("#push");
+  pushBox.checked = !!(await pushSubscription());
+  pushBox.addEventListener("change", async (e) => {
+    try {
+      if (e.target.checked) {
+        await enablePush();
+        toast("Notifications enabled on this device");
+      } else {
+        await disablePush();
+        toast("Notifications disabled on this device");
+      }
+    } catch (err) {
+      e.target.checked = !!(await pushSubscription());
+      toast(err.message);
     }
   });
   $("#ef").addEventListener("submit", async (e) => {
@@ -389,12 +398,47 @@ python -m agent</pre>`;
   });
 }
 
-// ---------------------------------------------------- local notifications --
+// ------------------------------------------------------------ web push --
+// Push reaches the phone even when the app is closed. Falls back to local
+// notifications (only while the app is open) where Push is unavailable.
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+async function pushSubscription() {
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+function b64urlToBytes(s) {
+  const pad = "=".repeat((4 - (s.length % 4)) % 4);
+  const raw = atob((s + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+async function enablePush() {
+  if (!("Notification" in window)) throw new Error("This browser does not support notifications");
+  if ((await Notification.requestPermission()) !== "granted") throw new Error("Notification permission was denied");
+  if (!pushSupported()) return; // permission alone enables local notifications
+  const reg = await navigator.serviceWorker.ready;
+  const { public_key } = await api("/api/push/key");
+  const sub = (await reg.pushManager.getSubscription()) ||
+    (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(public_key) }));
+  await api("/api/push/subscribe", { method: "POST", body: sub.toJSON() });
+}
+
+async function disablePush() {
+  const sub = await pushSubscription();
+  if (!sub) return;
+  await api("/api/push/unsubscribe", { method: "POST", body: { endpoint: sub.endpoint } }).catch(() => {});
+  await sub.unsubscribe();
+}
+
 async function notifyNew(open) {
   const fresh = open.filter((i) => !seenIncidents.has(i.id));
   fresh.forEach((i) => seenIncidents.add(i.id));
   localStorage.setItem("seenIncidents", JSON.stringify([...seenIncidents].slice(-500)));
   if (!fresh.length || !("Notification" in window) || Notification.permission !== "granted") return;
+  if (await pushSubscription()) return; // the server already pushes these
   const reg = await navigator.serviceWorker?.getRegistration();
   for (const i of fresh) {
     const title = `WinSight: ${KINDS[i.kind] || i.kind}`;

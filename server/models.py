@@ -105,6 +105,17 @@ class Command(Base):
     updated_at: Mapped[float] = mapped_column(Float, default=time.time)
 
 
+class PushSubscription(Base):
+    """Web Push endpoint of one browser/phone where the user enabled notifications."""
+    __tablename__ = "push_subscriptions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    endpoint: Mapped[str] = mapped_column(String(1000), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(200))
+    auth: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[float] = mapped_column(Float, default=time.time)
+
+
 class AlertLog(Base):
     __tablename__ = "alert_log"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

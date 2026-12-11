@@ -33,6 +33,12 @@ python -m agent            # now also sends heartbeats / incidents and accepts c
 | `WINSIGHT_COMMAND_TTL_S` | `300` | remote commands expire after this |
 | `TELEGRAM_BOT_TOKEN` | — | enables Telegram alerts (users enter their chat id in Settings) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | — | enables e-mail alerts |
+| `WINSIGHT_VAPID_SUBJECT` | `mailto:admin@example.com` | contact sent to push services with Web Push alerts (set your own) |
+
+Web Push needs no account: the server creates its VAPID key pair on first start
+(`<data_dir>/vapid_private.pem`). Users enable it per device under **Settings → Browser
+notifications**; alerts then arrive even when the dashboard is closed (HTTPS required, and on
+iPhone the PWA must be added to the home screen first).
 
 ## Security model
 

@@ -10,7 +10,8 @@ from protocol import load_private_key, new_private_key, private_key_pem
 
 from .config import Settings
 from .models import make_session_factory
-from .routes import agent_api, devices, users
+from .push import load_or_create_vapid
+from .routes import agent_api, devices, push, users
 from .security import LoginThrottle
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -33,10 +34,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sessions = make_session_factory(settings.database_url)
     app.state.signing_key = load_signing_key(settings)
     app.state.login_throttle = LoginThrottle()
+    app.state.vapid_public_key = load_or_create_vapid(settings.vapid_key_path)
 
     app.include_router(users.router)
     app.include_router(devices.router)
     app.include_router(agent_api.router)
+    app.include_router(push.router)
 
     @app.get("/api/health")
     def health():

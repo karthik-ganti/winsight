@@ -1,6 +1,6 @@
 /* Service worker: caches the app shell so the dashboard opens instantly and works
    as an installed app; API calls always go to the network. */
-const CACHE = "winsight-v1";
+const CACHE = "winsight-v2";
 const SHELL = ["/", "/static/app.js", "/static/style.css", "/static/icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
@@ -21,6 +21,16 @@ self.addEventListener("fetch", (e) => {
     caches.open(CACHE).then((c) => c.put(e.request, copy));
     return res;
   }).catch(() => caches.match(e.request)));
+});
+
+// Web Push from the server (alerts arrive even when the app is closed).
+self.addEventListener("push", (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data?.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || "WinSight alert", {
+    body: d.body || "", tag: d.tag, icon: "/static/icon.svg", badge: "/static/icon.svg",
+    data: { url: d.url || "/" }, renotify: !!d.tag,
+  }));
 });
 
 self.addEventListener("notificationclick", (e) => {

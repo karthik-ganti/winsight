@@ -35,6 +35,20 @@ class AlertSettingsIn(BaseModel):
     email_alerts: bool = True
 
 
+class PushKeys(BaseModel):
+    p256dh: str = Field(max_length=200)
+    auth: str = Field(max_length=100)
+
+
+class PushSubscriptionIn(BaseModel):
+    endpoint: str = Field(max_length=1000, pattern=r"^https://")
+    keys: PushKeys
+
+
+class PushUnsubscribeIn(BaseModel):
+    endpoint: str = Field(max_length=1000)
+
+
 class EnrollCodeIn(BaseModel):
     device_name: str = Field(min_length=1, max_length=100)
 

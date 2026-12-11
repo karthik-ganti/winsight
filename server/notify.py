@@ -13,7 +13,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import Settings
-from .models import AlertLog, Device, Incident, User
+from .models import AlertLog, Device, Incident, PushSubscription, User
+from .push import send_push
 
 log = logging.getLogger("winsight.notify")
 
@@ -83,7 +84,7 @@ def maybe_alert(db: Session, settings: Settings, device: Device, inc: Incident,
                       .order_by(AlertLog.ts.desc()).limit(1)).first()
     if last and time.time() - last.ts < settings.alert_cooldown_s:
         return []
-    senders = senders or {"telegram": send_telegram, "email": send_email}
+    senders = {"telegram": send_telegram, "email": send_email, "push": send_push, **(senders or {})}
     user: User = device.owner
     subject, text = format_alert(device, inc, settings)
     used = []
@@ -97,6 +98,23 @@ def maybe_alert(db: Session, settings: Settings, device: Device, inc: Incident,
         db.add(AlertLog(device_id=device.id, incident_id=inc.id, channel="email", ok=ok, detail=detail))
         if ok:
             used.append("email")
+    subs = db.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all()
+    if subs:
+        payload = {"title": subject.removeprefix("WinSight: "), "body": "\n".join(text.split("\n")[1:3]),
+                   "url": f"/#/incident/{inc.id}", "tag": f"incident-{inc.id}"}
+        delivered = 0
+        for sub in subs:
+            info = {"endpoint": sub.endpoint, "keys": {"p256dh": sub.p256dh, "auth": sub.auth}}
+            ok, detail, gone = senders["push"](settings.vapid_key_path, settings.vapid_subject, info, payload)
+            delivered += ok
+            if gone:  # browser unsubscribed or app uninstalled
+                db.delete(sub)
+            elif not ok:
+                log.warning("push to %s failed: %s", sub.endpoint[:60], detail)
+        db.add(AlertLog(device_id=device.id, incident_id=inc.id, channel="push", ok=delivered > 0,
+                        detail=f"{delivered}/{len(subs)} delivered"))
+        if delivered:
+            used.append("push")
     inc.alerted = bool(used)
     db.commit()
     return used

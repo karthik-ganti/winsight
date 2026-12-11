@@ -23,6 +23,7 @@ class Settings:
     smtp_user: str = field(default_factory=lambda: _env("SMTP_USER"))
     smtp_password: str = field(default_factory=lambda: _env("SMTP_PASSWORD"))
     smtp_from: str = field(default_factory=lambda: _env("SMTP_FROM"))
+    vapid_subject: str = field(default_factory=lambda: _env("WINSIGHT_VAPID_SUBJECT", "mailto:admin@example.com"))
     alert_cooldown_s: int = field(default_factory=lambda: int(_env("WINSIGHT_ALERT_COOLDOWN_S", "600")))
     # Remote commands
     command_ttl_s: int = field(default_factory=lambda: int(_env("WINSIGHT_COMMAND_TTL_S", "300")))
@@ -38,6 +39,10 @@ class Settings:
             if not key_file.exists():
                 key_file.write_text(secrets.token_urlsafe(48))
             self.secret_key = key_file.read_text().strip()
+
+    @property
+    def vapid_key_path(self) -> Path:
+        return self.data_dir / "vapid_private.pem"
 
     @property
     def signing_key_path(self) -> Path:
