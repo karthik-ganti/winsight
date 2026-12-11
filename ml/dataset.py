@@ -33,22 +33,29 @@ warnings.filterwarnings("ignore", category=RuntimeWarning)
 SYS_COLS = ["cpu_pct", "cpu_perf_pct", "proc_queue_len", "ctx_switches_ps", "interrupts_ps",
             "mem_pct", "mem_avail_mb", "commit_pct", "pages_ps", "page_faults_ps", "swap_pct",
             "disk_read_bps", "disk_write_bps", "disk_read_iops", "disk_write_iops",
-            "disk_busy_pct", "disk_queue_len", "disk_sec_per_transfer", "disk_free_gb",
+            "disk_busy_pct", "disk_queue_len", "disk_sec_per_transfer",
             "net_sent_bps", "net_recv_bps"]
+# disk_free_gb stays in the timeline (dashboard, disk-full rule) but is NOT a model
+# feature: the disk_io injector's temp files change free space, a lab-only shortcut.
 PROC_COLS = ["n_procs", "n_threads", "n_handles", "total_private_mb",
              "top1_cpu", "top1_share", "n_busy", "top_private_mb", "top_io_bps",
              "fg_is_top_cpu", "top_cpu_age_log"]
 # user idle time is kept in the timeline for the dashboard but NOT used as a feature:
 # in lab sessions it only reflects whether the operator was at the keyboard (a confounder).
-PROBE_COLS = ["compute_ms", "io_ms", "alloc_ms", "spawn_ms"]
+PROBE_COLS = ["compute_ms", "io_ms", "alloc_ms", "spawn_ms", "resume_ms"]
 HORIZONS = (30, 60, 120)
 
 # Degradation rule (docs/DESIGN.md section 3): ratio to calm baseline AND an absolute
 # increase a user would notice. Frozen once chosen, so evaluation stays honest.
 DEGRADE_RATIO = 2.5
-DEGRADE_ABS_MS = {"compute_ms": 15.0, "io_ms": 40.0, "alloc_ms": 15.0, "spawn_ms": 60.0}
-PROBE_SMOOTH_S = {"compute_ms": 10, "io_ms": 10, "alloc_ms": 10, "spawn_ms": 30}
+DEGRADE_ABS_MS = {"compute_ms": 15.0, "io_ms": 40.0, "alloc_ms": 15.0, "spawn_ms": 60.0, "resume_ms": 25.0}
+PROBE_SMOOTH_S = {"compute_ms": 10, "io_ms": 10, "alloc_ms": 10, "spawn_ms": 30, "resume_ms": 45}
 SUSTAIN_S, SUSTAIN_FRAC = 11, 0.6
+# Exhaustion rule: commit charge >= 93% of the commit limit (RAM + page file).
+# Pilot finding: on machines with a small page file, a leak hits the commit limit
+# (allocation failures, "low on memory", event 2004) long before it causes paging
+# slowdowns, so exhaustion is an incident type of its own.
+EXHAUST_COMMIT_PCT = 93.0
 
 EVENT_IDS = {"crash": [1000, 1001, 1005], "hang": [1002], "exhaustion": [2004],
              "service_fail": [7031, 7034, 7023], "disk": [7, 11, 51, 129, 153]}
@@ -61,6 +68,9 @@ def load_run(db: Path) -> dict:
              for name in ["system", "proc_summary", "processes", "proc_events", "events", "probe"]}
         meta = dict(conn.execute("SELECT key, value FROM meta").fetchall())
     t["meta"] = meta
+    for c in PROBE_COLS:  # runs from older agent versions lack newer probe columns
+        if c not in t["probe"]:
+            t["probe"][c] = np.nan
     return t
 
 
@@ -80,7 +90,7 @@ def build_timeline(run: dict) -> pd.DataFrame:
     sysdf["commit_pct"] = 100 * sysdf.mem_committed_mb / sysdf.mem_commit_limit_mb
     sec = np.arange(int(sysdf.ts.min()), int(sysdf.ts.max()) + 1)
 
-    tl = per_second(sysdf, SYS_COLS + ["fg_pid", "user_idle_s"], sec, ffill=3)
+    tl = per_second(sysdf, SYS_COLS + ["disk_free_gb", "fg_pid", "user_idle_s"], sec, ffill=3)
     tl = tl.join(per_second(run["proc_summary"],
                             ["n_procs", "n_threads", "n_handles", "total_private_mb"], sec, ffill=4))
     tl = tl.join(process_aggregates(run["processes"], tl, sec))
@@ -148,7 +158,11 @@ def attach_sessions(tl: pd.DataFrame, sessions: list[dict]) -> pd.DataFrame:
 def probe_baseline(tl: pd.DataFrame) -> dict[str, float]:
     calm = (tl.phase == "baseline") | ((tl.cause == "normal") & tl.phase.isin(["ramp", "hold"]))
     ref = tl[calm] if calm.sum() >= 60 else tl
-    return {c: float(ref[c].median()) for c in PROBE_COLS}
+    out = {}
+    for c in PROBE_COLS:
+        v = ref[c].dropna()
+        out[c] = float(v.median()) if len(v) >= 10 else float(tl[c].median())
+    return out
 
 
 def label_degradation(tl: pd.DataFrame, base: dict[str, float]) -> pd.DataFrame:
@@ -156,12 +170,20 @@ def label_degradation(tl: pd.DataFrame, base: dict[str, float]) -> pd.DataFrame:
     raw = np.zeros(len(tl), dtype=bool)
     for c in PROBE_COLS:
         sm = tl[c].rolling(PROBE_SMOOTH_S[c], min_periods=1).median()
-        tl[f"{c}_ratio"] = sm / base[c] if base[c] > 0 else np.nan
+        if not np.isfinite(base[c]) or base[c] <= 0:
+            tl[f"{c}_ratio"] = np.nan
+            continue
+        tl[f"{c}_ratio"] = sm / base[c]
         bad = (sm >= DEGRADE_RATIO * base[c]) & (sm - base[c] >= DEGRADE_ABS_MS[c])
         raw |= bad.fillna(False).to_numpy()
-    sustained = pd.Series(raw.astype(float), index=tl.index).rolling(
-        SUSTAIN_S, center=True, min_periods=1).mean() >= SUSTAIN_FRAC
-    tl["degraded"] = sustained.astype(int)
+    def sustain(flags: np.ndarray) -> np.ndarray:
+        return (pd.Series(flags.astype(float), index=tl.index).rolling(
+            SUSTAIN_S, center=True, min_periods=1).mean() >= SUSTAIN_FRAC).to_numpy()
+
+    tl["slow"] = sustain(raw).astype(int)
+    tl["exhausted"] = sustain((tl.commit_pct >= EXHAUST_COMMIT_PCT).fillna(False).to_numpy()).astype(int)
+    # "degraded" = any incident (slowdown or exhaustion); it drives all prediction targets.
+    tl["degraded"] = (tl.slow | tl.exhausted).astype(int)
     d = tl.degraded.to_numpy()
     for h in HORIZONS:
         # any degraded second in (t, t+h]
@@ -351,7 +373,7 @@ def main(argv=None) -> None:
     print("windows per cause:\n" + win_all.cause.fillna("(none)").value_counts().to_string())
     print("\ndegraded share by cause (fault phases):")
     fp = tl_all[tl_all.phase.isin(["ramp", "hold"])]
-    print(fp.groupby("cause").degraded.mean().map("{:.0%}".format).to_string())
+    print(fp.groupby("cause")[["slow", "exhausted", "degraded"]].mean().map("{:.0%}".format).to_string())
 
 
 if __name__ == "__main__":

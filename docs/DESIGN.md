@@ -33,24 +33,46 @@ Per-process psutil calls cost about 1 s of CPU per sample on Windows.
 
 ## 3. What "degradation" means (prediction target)
 
-Degradation is defined from the **responsiveness probe**, not from CPU or memory
-thresholds. This keeps the label independent of the input features.
+An **incident** (`degraded = 1`) is either of two types:
 
-* For each machine, compute the probe baseline as the median of `compute_ms`,
-  `io_ms`, `alloc_ms` and `spawn_ms` during `none` sessions and baseline phases.
-* A time *t* is **degraded** if the rolling 10 s median of any probe metric is
-  ≥ k × its baseline (k ≈ 2.5, tuned once and then frozen) for at least 10 s.
-* **Prediction task:** at time *t*, using the window [t − W, t], predict whether
-  degradation starts within (t, t + H]. Use W = 60 s and H ∈ {30, 60, 120} s.
-* **Lead time** = time of the first positive alarm − degradation onset
-  (negative values mean the alarm was early).
+1. **Slowdown**: defined from the **responsiveness probe**, not from CPU or memory
+   thresholds, so the label is independent of the input features.
+   * The probe baseline per machine is the median of each probe metric (`compute_ms`,
+     `io_ms`, `alloc_ms`, `spawn_ms`, `resume_ms`) during calm periods.
+   * A second counts as slow if the smoothed probe metric is ≥ 2.5 × baseline
+     **and** at least a noticeable amount higher in absolute terms
+     (15 / 40 / 15 / 60 / 25 ms), sustained (≥ 60% of an 11 s window).
+2. **Exhaustion**: commit charge ≥ 93% of the commit limit (RAM plus page file),
+   sustained. This is the state where Windows starts failing allocations.
+
+* **Prediction task:** at time *t*, using the window [t − W, t] and only while the
+  machine is still healthy, predict whether an incident occurs within (t, t + H].
+  W = 60 s, H ∈ {30, 60, 120} s.
+* **Lead time** = degradation onset − time of the first alarm in the H seconds before it.
+
+### Pilot findings that shaped these definitions (11 Dec 2026, 24 sessions)
+
+* **CPU:** with busy workers ≤ logical CPUs (16 on the i5-12500H), short tasks got
+  *faster* (turbo boost, free cores). Responsiveness only suffers once runnable
+  threads outnumber cores, so `cpu_hog` now oversubscribes the CPU (1–3× logical CPUs).
+  Process-launch latency then rises 70–83×.
+* **Memory:** with memory compression and an SSD, a leak at 95% RAM caused no
+  measurable slowdown. On a machine with a small page file, commit headroom runs out
+  first (2.8 GB normal minimum → 0.96 GB). That is why exhaustion is an incident type.
+  The `resume_ms` probe (touching memory idle for 30 s) is kept for machines where
+  paging does occur.
+* **Crashes and handle leaks** cause failures and hidden growth, not slowdowns.
+  They are covered by root-cause analysis, not by early warning.
+* **Lab confounders removed from features:** user idle time (only reflects whether
+  the operator was at the keyboard), and disk free space (changed by the disk
+  injector's temp files).
 
 ## 4. Root-cause classes
 
 | Injector fault | Root-cause label | Notes |
 |---|---|---|
 | `cpu_hog` | `cpu_runaway` | background busy loop, no window, no I/O |
-| `memory_leak` | `memory_leak` | steady growth, then paging |
+| `memory_leak` | `memory_leak` | steady growth toward commit exhaustion (paging on machines with large page files) |
 | `disk_io` | `disk_bottleneck` | random writes with fsync and reads |
 | `resource_leak` | `resource_leak` | handle and thread growth |
 | `crash_loop` | `app_crash` | Event 1000/1001 APPCRASH and WerFault activity |

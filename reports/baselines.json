@@ -1,0 +1,303 @@
+{
+  "horizon": 60,
+  "dataset": {
+    "windows": 1934,
+    "sessions": 24,
+    "machines": [
+      "karthik"
+    ]
+  },
+  "early_warning": {
+    "n_windows": 1587,
+    "positive_rate": 0.10459987397605545,
+    "folds": 5,
+    "n_onsets": 13,
+    "models": {
+      "threshold_90pct": {
+        "pr_auc": 0.3698389826831262,
+        "roc_auc": 0.8377224591539981,
+        "f1": 0.35125448028673834,
+        "precision": 0.4336283185840708,
+        "recall": 0.29518072289156627,
+        "onsets_warned": "10/13",
+        "median_lead_s": 26.0,
+        "false_alarms_per_h": 13.680506685432793
+      },
+      "xgboost[M]": {
+        "pr_auc": 0.5343110901102287,
+        "roc_auc": 0.862420830401126,
+        "f1": 0.48120300751879697,
+        "precision": 0.64,
+        "recall": 0.3855421686746988,
+        "onsets_warned": "8/13",
+        "median_lead_s": 44.0,
+        "false_alarms_per_h": 8.613652357494722,
+        "train_s": 2.1
+      },
+      "xgboost[M+P]": {
+        "pr_auc": 0.6023383170799025,
+        "roc_auc": 0.8938131131139619,
+        "f1": 0.5627118644067797,
+        "precision": 0.6434108527131783,
+        "recall": 0.5,
+        "onsets_warned": "9/13",
+        "median_lead_s": 46.0,
+        "false_alarms_per_h": 6.586910626319493,
+        "train_s": 2.9
+      },
+      "logreg[M+P+E]": {
+        "pr_auc": 0.4292783985044374,
+        "roc_auc": 0.8482656876626845,
+        "f1": 0.46296296296296297,
+        "precision": 0.37593984962406013,
+        "recall": 0.6024096385542169,
+        "onsets_warned": "13/13",
+        "median_lead_s": 43.0,
+        "false_alarms_per_h": 11.147079521463757,
+        "train_s": 0.2
+      },
+      "random_forest[M+P+E]": {
+        "pr_auc": 0.6298874069471797,
+        "roc_auc": 0.9047845145536404,
+        "f1": 0.40930232558139534,
+        "precision": 0.8979591836734694,
+        "recall": 0.26506024096385544,
+        "onsets_warned": "6/13",
+        "median_lead_s": 35.0,
+        "false_alarms_per_h": 1.0133708655876144,
+        "train_s": 3.4
+      },
+      "xgboost[M+P+E]": {
+        "pr_auc": 0.6229457733213902,
+        "roc_auc": 0.8943324317678879,
+        "f1": 0.5870307167235495,
+        "precision": 0.6771653543307087,
+        "recall": 0.5180722891566265,
+        "onsets_warned": "10/13",
+        "median_lead_s": 46.5,
+        "false_alarms_per_h": 4.5601688951442645,
+        "train_s": 2.9
+      }
+    }
+  },
+  "root_cause": {
+    "classes": [
+      "app_crash",
+      "cpu_runaway",
+      "disk_bottleneck",
+      "memory_leak",
+      "normal",
+      "normal_heavy",
+      "resource_leak"
+    ],
+    "n_windows": 1210,
+    "folds": 2,
+    "class_counts": {
+      "normal": 588,
+      "memory_leak": 225,
+      "cpu_runaway": 144,
+      "disk_bottleneck": 77,
+      "normal_heavy": 67,
+      "app_crash": 61,
+      "resource_leak": 48
+    },
+    "models": {
+      "xgboost[M]": {
+        "macro_f1": 0.6850836375692968,
+        "accuracy": 0.8041322314049587,
+        "coverage_at_conf": 0.8991735537190083,
+        "accuracy_when_confident": 0.8354779411764706
+      },
+      "xgboost[M+P]": {
+        "macro_f1": 0.7000496035211768,
+        "accuracy": 0.8231404958677686,
+        "coverage_at_conf": 0.8809917355371901,
+        "accuracy_when_confident": 0.8761726078799249
+      },
+      "logreg[M+P+E]": {
+        "macro_f1": 0.8669243679371915,
+        "accuracy": 0.9214876033057852,
+        "coverage_at_conf": 0.9851239669421488,
+        "accuracy_when_confident": 0.927013422818792
+      },
+      "random_forest[M+P+E]": {
+        "macro_f1": 0.7541723324039477,
+        "accuracy": 0.8495867768595041,
+        "coverage_at_conf": 0.8363636363636363,
+        "accuracy_when_confident": 0.9565217391304348
+      },
+      "xgboost[M+P+E]": {
+        "macro_f1": 0.7825121089662285,
+        "accuracy": 0.8669421487603306,
+        "coverage_at_conf": 0.8793388429752066,
+        "accuracy_when_confident": 0.9078947368421053
+      }
+    }
+  },
+  "explanations": {
+    "early_warning_top": [
+      [
+        "m__cpu_perf_pct__slope",
+        0.8018
+      ],
+      [
+        "p__n_handles__min",
+        0.5705
+      ],
+      [
+        "p__n_handles__mean",
+        0.5343
+      ],
+      [
+        "m__mem_avail_mb__last",
+        0.5111
+      ],
+      [
+        "p__top1_share__std",
+        0.4197
+      ],
+      [
+        "m__mem_avail_mb__max",
+        0.4073
+      ],
+      [
+        "p__max_private_growth",
+        0.3791
+      ],
+      [
+        "p__top1_cpu__max",
+        0.3277
+      ],
+      [
+        "m__cpu_perf_pct__mean",
+        0.3176
+      ],
+      [
+        "m__disk_sec_per_transfer__std",
+        0.2782
+      ],
+      [
+        "m__mem_pct__last",
+        0.2025
+      ],
+      [
+        "p__top_private_mb__std",
+        0.1881
+      ],
+      [
+        "p__top_io_bps__max",
+        0.1772
+      ],
+      [
+        "m__commit_pct__slope",
+        0.1691
+      ],
+      [
+        "p__total_private_mb__slope",
+        0.1686
+      ],
+      [
+        "p__top1_cpu__mean",
+        0.1675
+      ],
+      [
+        "p__top_private_mb__last",
+        0.1662
+      ],
+      [
+        "p__n_handles__std",
+        0.1644
+      ],
+      [
+        "m__net_sent_bps__mean",
+        0.1607
+      ],
+      [
+        "m__cpu_perf_pct__last",
+        0.1547
+      ]
+    ],
+    "root_cause_top": [
+      [
+        "m__page_faults_ps__mean",
+        0.3224
+      ],
+      [
+        "e__error",
+        0.2468
+      ],
+      [
+        "m__cpu_perf_pct__min",
+        0.2269
+      ],
+      [
+        "m__mem_pct__last",
+        0.1889
+      ],
+      [
+        "p__top1_share__last",
+        0.1793
+      ],
+      [
+        "m__cpu_perf_pct__last",
+        0.1724
+      ],
+      [
+        "m__commit_pct__last",
+        0.1512
+      ],
+      [
+        "p__n_busy__last",
+        0.1415
+      ],
+      [
+        "e__crash",
+        0.1309
+      ],
+      [
+        "p__n_handles__last",
+        0.1265
+      ],
+      [
+        "p__n_handles__mean",
+        0.1235
+      ],
+      [
+        "p__n_threads__last",
+        0.1208
+      ],
+      [
+        "p__top1_share__mean",
+        0.112
+      ],
+      [
+        "p__total_private_mb__last",
+        0.0974
+      ],
+      [
+        "m__page_faults_ps__std",
+        0.0898
+      ],
+      [
+        "m__page_faults_ps__min",
+        0.0802
+      ],
+      [
+        "p__n_procs__last",
+        0.0784
+      ],
+      [
+        "m__cpu_pct__last",
+        0.0711
+      ],
+      [
+        "m__cpu_pct__mean",
+        0.063
+      ],
+      [
+        "m__page_faults_ps__max",
+        0.0511
+      ]
+    ]
+  }
+}

@@ -20,7 +20,7 @@ import psutil
 from .collectors import EventLogCollector, ProcessCollector, ResponsivenessProbe, SystemCollector
 from .storage import Storage
 
-AGENT_VERSION = "0.1.0"
+AGENT_VERSION = "0.2.0"  # 0.2: resume probe
 log = logging.getLogger("agent")
 
 

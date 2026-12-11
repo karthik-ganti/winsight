@@ -17,7 +17,8 @@ PANELS = [
     ("CPU / memory / disk busy (%)", ["cpu_pct", "mem_pct", "disk_busy_pct"]),
     ("Paging and disk queue", ["pages_ps", "disk_queue_len"]),
     ("Handles (k) / threads (k)", ["n_handles_k", "n_threads_k"]),
-    ("Probe latency / baseline (x)", ["compute_ms_ratio", "io_ms_ratio", "alloc_ms_ratio", "spawn_ms_ratio"]),
+    ("Probe latency / baseline (x, log)", ["compute_ms_ratio", "io_ms_ratio", "alloc_ms_ratio",
+                                           "spawn_ms_ratio", "resume_ms_ratio"]),
 ]
 
 
@@ -37,7 +38,8 @@ def plot(tl: pd.DataFrame, session_id: str, out: Path) -> None:
         ax.set_ylabel(title, fontsize=8)
         ax.legend(fontsize=7, loc="upper left", ncol=4)
         _shade(ax, s)
-    axes[3].axhline(2.5, color="red", ls="--", lw=0.8)
+    axes[3].set_yscale("log")
+    axes[3].axhline(2.5, color="red", ls="--", lw=0.8)  # degradation ratio threshold
     axes[-1].fill_between(s.x, 0, s.degraded, step="post", color="crimson")
     axes[-1].set_yticks([])
     axes[-1].set_ylabel("degraded", fontsize=8)

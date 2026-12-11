@@ -55,7 +55,7 @@ SCHEMA: dict[str, list[tuple[str, str]]] = {
     # Responsiveness probe: ground-truth signal for "the machine feels slow".
     "probe": [
         ("ts", "REAL"), ("compute_ms", "REAL"), ("io_ms", "REAL"),
-        ("alloc_ms", "REAL"), ("spawn_ms", "REAL"),
+        ("alloc_ms", "REAL"), ("spawn_ms", "REAL"), ("resume_ms", "REAL"),
     ],
 }
 
