@@ -175,14 +175,22 @@ def ew_metrics(d, y, score, thr, onsets, horizon) -> dict:
     }
     # Event-level: did an alarm fire within `horizon` s before each onset? lead time = how early.
     leads, warned = [], 0
+    by_cause: dict = {}
     t_arr = d.t.to_numpy()
     mach = d.machine_id.to_numpy()
     for o in onsets.itertuples():
         m = (mach == o.machine_id) & (t_arr >= o.onset - horizon) & (t_arr < o.onset) & alarm
+        bc = by_cause.setdefault(str(o.cause), {"n": 0, "warned": 0, "leads": []})
+        bc["n"] += 1
         if m.any():
             warned += 1
             leads.append(o.onset - t_arr[m].min())
+            bc["warned"] += 1
+            bc["leads"].append(float(o.onset - t_arr[m].min()))
     out["onsets_warned"] = f"{warned}/{len(onsets)}"
+    out["by_cause"] = {c: {"warned": f"{v['warned']}/{v['n']}",
+                           "median_lead_s": float(np.median(v["leads"])) if v["leads"] else None}
+                       for c, v in sorted(by_cause.items())}
     out["median_lead_s"] = float(np.median(leads)) if leads else None
     # False alarm episodes per hour of healthy time (rising edges of the alarm while y=0).
     d = d.assign(alarm=alarm, y=y).sort_values(["run_id", "t"])
@@ -326,31 +334,44 @@ def deletion_test(X: pd.DataFrame, y: np.ndarray, groups: np.ndarray, n_splits: 
     return out
 
 
-def conformal_report(p: np.ndarray, y: np.ndarray, groups: np.ndarray, alpha: float = 0.1) -> dict:  # noqa: E501
-    """Split-conformal prediction sets for the diagnosis.
+def conformal_report(p: np.ndarray, y: np.ndarray, groups: np.ndarray, alpha: float = 0.1,
+                     reps: int = 20) -> dict:
+    """Split-conformal prediction sets for the diagnosis (see ml/conformal.py).
 
-    The threshold is calibrated on half of the sessions and evaluated on the other half,
-    so the reported coverage is honest. A diagnosis is 'certain' only when the set
-    holds exactly one class; otherwise the system says 'uncertain' and lists candidates.
+    For each method the threshold is calibrated on half of the sessions and evaluated on
+    the other half, repeated over `reps` random session splits, so the reported coverage
+    is honest and stable. A diagnosis is 'certain' only when the set holds exactly one
+    class; otherwise the system says 'uncertain' and lists the candidates.
     """
+    from . import conformal as cp
     sess = np.unique(groups)
     rng = np.random.default_rng(SEED)
-    cal_s = set(rng.choice(sess, size=len(sess) // 2, replace=False))
-    cal = np.array([g in cal_s for g in groups])
-    scores = 1 - p[cal, y[cal]]
-    n = cal.sum()
-    q = float(np.quantile(scores, min(1.0, np.ceil((n + 1) * (1 - alpha)) / n), method="higher"))
-    test = ~cal
-    sets = p[test] >= 1 - q
-    covered = sets[np.arange(test.sum()), y[test]]
-    single = sets.sum(1) == 1
-    # final threshold for deployment: calibrated on all OOF scores
-    q_all = float(np.quantile(1 - p[np.arange(len(y)), y],
-                              min(1.0, np.ceil((len(y) + 1) * (1 - alpha)) / len(y)), method="higher"))
-    return {"alpha": alpha, "qhat": round(q_all, 4), "test_coverage": float(covered.mean()),
-            "avg_set_size": float(sets.sum(1).mean()), "singleton_rate": float(single.mean()),
-            "singleton_accuracy": float((p[test][single].argmax(1) == y[test][single]).mean())
-            if single.any() else None}
+    out = {"alpha": alpha, "reps": reps, "methods": {}}
+    for method in ("lac", "aps"):
+        rows = []
+        for _ in range(reps):
+            cal_s = set(rng.choice(sess, size=len(sess) // 2, replace=False))
+            cal = np.array([g in cal_s for g in groups])
+            q = cp.calibrate(cp.scores(p[cal], y[cal], method), alpha)
+            st = cp.sets(p[~cal], q, method)
+            yt = y[~cal]
+            size = st.sum(1)
+            single = size == 1
+            rows.append([st[np.arange(len(yt)), yt].mean(), size.mean(), single.mean(), (size == 0).mean(),
+                         (p[~cal][single].argmax(1) == yt[single]).mean() if single.any() else np.nan])
+        r = np.nanmean(np.array(rows, dtype=float), axis=0)
+        out["methods"][method] = {
+            "qhat": round(cp.calibrate(cp.scores(p, y, method), alpha), 4),  # deployed: all OOF scores
+            "test_coverage": float(r[0]), "avg_set_size": float(r[1]), "singleton_rate": float(r[2]),
+            "empty_rate": float(r[3]), "singleton_accuracy": float(r[4]),
+            "coverage_sd": float(np.std([x[0] for x in rows]))}
+    # Deploy LAC: with a very confident model APS sets become huge (almost every diagnosis
+    # "uncertain"). An empty LAC set means no cause passes the threshold - the window is unlike
+    # the calibration data - and the agent reports it as uncertain with the top-2 causes.
+    out["method"] = "lac"
+    out.update({k: out["methods"]["lac"][k] for k in ("qhat", "test_coverage", "avg_set_size",
+                                                       "singleton_rate", "singleton_accuracy")})
+    return out
 
 
 def plot_confusion(y, pred, classes, path: Path) -> None:
@@ -437,6 +458,18 @@ def write_report(res: dict, path: Path) -> None:
                      f"{r['precision']:.3f} | {r['recall']:.3f} | {r['onsets_warned']} | "
                      f"{_f(r['median_lead_s'], 0)} | {_f(r['false_alarms_per_h'], 1)} |")
         L.append("")
+        picks = [k for k in ew["models"] if k == "threshold_90pct" or k.startswith(("logreg", "xgboost[M+P+E]"))]
+        causes = sorted({c for k in picks for c in ew["models"][k].get("by_cause", {})})
+        if causes:
+            L += ["**Onsets warned by root cause** (warned/total, median lead in s):", "",
+                  "| cause | " + " | ".join(picks) + " |", "|---|" + "---|" * len(picks)]
+            for c in causes:
+                cells = []
+                for k in picks:
+                    b = ew["models"][k].get("by_cause", {}).get(c)
+                    cells.append("-" if b is None else f"{b['warned']} ({_f(b['median_lead_s'], 0)})")
+                L.append(f"| {c} | " + " | ".join(cells) + " |")
+            L.append("")
         cal = ew.get("calibration")
         if cal:
             L += [f"Calibration of XGBoost [M+P+E] risk scores: Brier {cal['brier']:.3f}, "
@@ -468,12 +501,20 @@ def write_report(res: dict, path: Path) -> None:
             L.append(f"| {name} | {r['macro_f1']:.3f} | {r['accuracy']:.3f} | "
                      f"{r['coverage_at_conf']:.1%} | {_f(r['accuracy_when_confident'])} |")
         cf = rc.get("conformal")
-        if cf:
-            L += ["", f"**Confidence-aware diagnosis (split conformal, alpha = {cf['alpha']}):** "
-                  f"prediction sets contain the true cause {cf['test_coverage']:.1%} of the time on held-out "
-                  f"sessions (target {1 - cf['alpha']:.0%}); average set size {cf['avg_set_size']:.2f}; "
-                  f"{cf['singleton_rate']:.1%} of diagnoses are a single cause, and those are correct "
-                  f"{_f(cf['singleton_accuracy'])} of the time. All other cases are reported as *uncertain*."]
+        if cf and "methods" in cf:
+            L += ["", f"**Confidence-aware diagnosis (split conformal, alpha = {cf['alpha']}, "
+                  f"{cf['reps']} random session splits):**", "",
+                  "| method | coverage (target " + f"{1 - cf['alpha']:.0%}" + ") | avg set size | single-cause rate "
+                  "| empty sets | accuracy when single |", "|---|---|---|---|---|---|"]
+            for m, r in cf["methods"].items():
+                L.append(f"| {m.upper()}{' (deployed)' if m == cf['method'] else ''} | "
+                         f"{r['test_coverage']:.1%} ± {r['coverage_sd']:.1%} | {r['avg_set_size']:.2f} | "
+                         f"{r['singleton_rate']:.1%} | {r['empty_rate']:.1%} | {_f(r['singleton_accuracy'])} |")
+            L += ["", "Deployed method: LAC. When the set holds more than one cause, or none (no cause "
+                  "passes the threshold, i.e. the situation is unlike the calibration data), the diagnosis "
+                  "is reported as *uncertain* together with the candidate causes (top two if the set is "
+                  "empty). APS is shown for comparison: with this very confident model its sets grow to "
+                  "almost all classes, which would make nearly every diagnosis uncertain."]
         cal = rc.get("calibration")
         if cal:
             L += ["", f"**Calibration:** top-label ECE {cal['ece']:.3f} (mean confidence "
@@ -506,6 +547,7 @@ def export_live_meta(res: dict, data_dir: Path, modeldir: Path) -> None:
             "warn_risk": ew.get("warn_threshold", 0.5), "abstain_conf": ABSTAIN_CONF}
     if rc.get("conformal"):
         meta["conformal_qhat"] = rc["conformal"]["qhat"]
+        meta["conformal_method"] = rc["conformal"].get("method", "lac")
     base_file = data_dir / "probe_baseline.json"
     if base_file.exists():  # fallback only; the agent learns its own baseline online
         bases = json.loads(base_file.read_text())

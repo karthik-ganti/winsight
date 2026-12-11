@@ -187,9 +187,15 @@ class Engine:
         a["confidence"] = float(proba[k])
         qhat = self.meta.get("conformal_qhat")
         if qhat is not None:  # conformal set: every cause the model cannot rule out
-            cands = [c for c, p in zip(self.rc["classes"], proba) if p >= 1 - qhat]
+            from ml.conformal import sets as conformal_sets
+            member = conformal_sets(proba, qhat, self.meta.get("conformal_method", "lac"))[0]
+            cands = [c for c, m in zip(self.rc["classes"], member) if m]
+            if not cands:  # no cause passes the threshold: unlike anything calibrated -> show top two
+                cands = [self.rc["classes"][i] for i in np.argsort(-proba)[:2]]
+                a["uncertain"] = True
+            else:
+                a["uncertain"] = len(cands) != 1
             a["candidates"] = cands
-            a["uncertain"] = len(cands) != 1
         else:
             a["uncertain"] = a["confidence"] < self.abstain_conf
         a["cause_probs"] = {c: round(float(p), 3) for c, p in zip(self.rc["classes"], proba)}
