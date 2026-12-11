@@ -1,0 +1,73 @@
+# WinSight cloud server
+
+FastAPI service that receives heartbeats and incidents from enrolled agents, stores them,
+sends alerts (Telegram / e-mail), serves the PWA dashboard and relays signed remote commands.
+
+## Run locally
+
+```powershell
+pip install -r requirements.txt
+uvicorn server.main:app --host 0.0.0.0 --port 8000
+```
+
+Open http://localhost:8000, register an account, then go to **Settings → Add device** to get a
+one-time enrollment code (valid 15 minutes).
+
+On the Windows machine to monitor:
+
+```powershell
+python -m agent enroll --server http://<server-host>:8000 --code ABCD1234
+python -m agent            # now also sends heartbeats / incidents and accepts commands
+```
+
+## Configuration (environment variables)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `WINSIGHT_DATA_DIR` | `server_data` | SQLite database, secret key, command-signing key |
+| `WINSIGHT_DATABASE_URL` | `sqlite:///<data_dir>/winsight.db` | any SQLAlchemy URL (e.g. PostgreSQL) |
+| `WINSIGHT_SECRET_KEY` | random, persisted in data dir | JWT signing key for dashboard sessions |
+| `WINSIGHT_TOKEN_HOURS` | `12` | dashboard login lifetime |
+| `WINSIGHT_PUBLIC_URL` | `http://localhost:8000` | link placed in alert messages |
+| `WINSIGHT_ALERT_COOLDOWN_S` | `600` | minimum gap between alerts for the same device and cause |
+| `WINSIGHT_COMMAND_TTL_S` | `300` | remote commands expire after this |
+| `TELEGRAM_BOT_TOKEN` | — | enables Telegram alerts (users enter their chat id in Settings) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | — | enables e-mail alerts |
+
+## Security model
+
+* **Dashboard users**: bcrypt password hashes, JWT bearer tokens, login rate limit.
+* **Agents**: enrollment exchanges a one-time code for a per-device secret. Every agent request
+  is HMAC-SHA256 signed over method, path, timestamp and body; requests whose timestamp is more
+  than 300 s off are rejected.
+* **Remote commands**: signed by the server with Ed25519. The agent pins the server's public key
+  at enrollment and independently verifies signature, device id, expiry and nonce, and then checks
+  the action against an allowlist (`suspend`, `resume`, `lower_priority`, `terminate`), the target
+  PID's name and start time, a list of protected system processes, its own process tree and the
+  process owner. `--no-actions` disables remote actions entirely on that machine.
+* The server cannot run arbitrary code on an agent; it can only request one of the four allowlisted
+  actions against a single PID, and every command needs an explicit confirmation in the dashboard
+  (rate limit 5 per minute per device).
+
+## Deploying for remote access
+
+The PWA needs HTTPS on any host other than `localhost` (service workers and notifications).
+Simple options for a demo:
+
+1. **Tunnel**: run the server locally and expose it, e.g. `cloudflared tunnel --url http://localhost:8000`.
+2. **Small VM** (any cloud free tier): run uvicorn behind Caddy, which gets a TLS certificate
+   automatically:
+
+   ```
+   winsight.example.com {
+       reverse_proxy 127.0.0.1:8000
+   }
+   ```
+
+Set `WINSIGHT_PUBLIC_URL` to the public HTTPS address so alert links open the dashboard.
+
+## Tests
+
+```powershell
+python -m pytest tests -q
+```

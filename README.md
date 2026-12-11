@@ -2,7 +2,25 @@
 
 Final-year B.Tech project, Aditya College of Engineering & Technology (CSE, Batch-6, 2026-27).
 
-See [docs/DESIGN.md](docs/DESIGN.md) for the design, label definitions and experiment plan.
+WinSight watches a Windows PC through multi-signal telemetry (system counters, per-process
+activity, Windows event logs), predicts slowdowns and resource exhaustion before the user feels
+them, explains the likely root cause with SHAP, and reports to a cloud dashboard (PWA) from which
+the owner can get alerts and take safe remote actions.
+
+See [docs/DESIGN.md](docs/DESIGN.md) for the design, label definitions and experiment plan, and
+[server/README.md](server/README.md) for the cloud server.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `agent/` | Windows agent: collectors (PDH, processes, event log, responsiveness probe), live inference, cloud client, safe action executor |
+| `injector/` | Fault-injection lab used to generate labeled data |
+| `ml/` | Dataset builder, classical baselines (+SHAP, conformal), temporal deep models (LSTM/TCN) |
+| `server/` | FastAPI cloud API: accounts, device enrollment, incidents, alerts, signed remote commands |
+| `web/` | Progressive Web App dashboard served by the server |
+| `protocol/` | Request signing (HMAC) and command signing (Ed25519) shared by agent and server |
+| `docs/` | Design document |
 
 ## Setup
 
@@ -32,6 +50,33 @@ Outputs:
 
 * `data/raw/<machine_id>/<run_id>.db`: telemetry (SQLite)
 * `data/labels/<machine_id>.jsonl`: one ground-truth record per session
+
+## Build the dataset and train
+
+```powershell
+python -m ml.dataset            # data/raw + data/labels -> data/processed/*.parquet
+python -m ml.train_baselines    # models/ + reports/baselines.md + reports/figures/
+python -m ml.train_temporal     # LSTM / TCN comparison -> reports/temporal.md
+```
+
+Once `models/` exists, `python -m agent` also runs live inference every 5 s and writes
+assessments and incidents (`data/raw/<machine_id>/incidents.jsonl`).
+
+## Cloud dashboard
+
+```powershell
+uvicorn server.main:app --host 0.0.0.0 --port 8000                     # server + PWA
+python -m agent enroll --server http://<host>:8000 --code <CODE>       # once per PC
+python -m agent                                                        # now reports to the cloud
+```
+
+Details, configuration and the security model are in [server/README.md](server/README.md).
+
+## Tests
+
+```powershell
+python -m pytest tests -q
+```
 
 ## Safety
 
