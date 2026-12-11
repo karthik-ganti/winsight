@@ -305,6 +305,77 @@ def heavy_workload(ctx: Ctx) -> None:
                 p.terminate()
 
 
+# ------------------------------------------- suspicious (benign simulation) -
+# A HARMLESS imitation of cryptominer-like behaviour, for the "suspicious vs
+# ordinary load" experiment. It only reproduces observable traits:
+#   * script dropped in and run from a temp folder, under a random service-like name
+#   * windowless interpreter (pythonw), parent is not the user's shell
+#   * throttled, long-lived CPU use (duty cycle, as miners do to stay unnoticed)
+#   * periodic "beacon" connection attempts to a CLOSED localhost port
+# It does not persist, touch the registry, read user data or send any traffic
+# off the machine, and everything is removed when the session ends.
+SUSPICIOUS_SCRIPT = r'''
+import socket, sys, time
+duty = float(sys.argv[1])
+end = time.time() + float(sys.argv[2])
+next_beacon = 0.0
+while time.time() < end:
+    t0 = time.perf_counter()
+    while time.perf_counter() - t0 < 0.1 * duty:
+        pass
+    time.sleep(0.1 * (1 - duty))
+    if time.time() >= next_beacon:
+        next_beacon = time.time() + 10
+        s = socket.socket()
+        s.settimeout(0.2)
+        try:
+            s.connect(("127.0.0.1", 4444))  # nothing listens here: refused at once
+        except OSError:
+            pass
+        finally:
+            s.close()
+'''
+
+
+@fault("suspicious_sim", "suspicious",
+       "Harmless miner-like simulation: throttled windowless workers run from a temp-folder "
+       "script with periodic localhost beacon attempts. No persistence, no external traffic.")
+def suspicious_sim(ctx: Ctx) -> None:
+    os.makedirs(WORK_DIR, exist_ok=True)
+    script = os.path.join(WORK_DIR, f"svc_{os.urandom(4).hex()}.pyw")
+    with open(script, "w", encoding="utf8") as f:
+        f.write(SUSPICIOUS_SCRIPT)
+    pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    exe = pyw if os.path.exists(pyw) else sys.executable
+    target = max(1, round((0.3 + 0.4 * ctx.intensity) * (os.cpu_count() or 1)))
+    duty = 0.6 + 0.3 * ctx.intensity
+    lifetime = ctx.ramp + ctx.hold + 5
+    procs: list[subprocess.Popen] = []
+    try:
+        while not ctx.done():
+            want = max(1, math.ceil(target * ctx.progress()))
+            while len(procs) < want:
+                p = subprocess.Popen([exe, script, f"{duty:.2f}", f"{lifetime:.0f}"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                     creationflags=0x08000000)  # CREATE_NO_WINDOW
+                procs.append(p)
+                ctx.report(pid=p.pid, role="suspicious")
+            ctx.sleep(0.5)
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+        for p in procs:
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+        try:
+            os.remove(script)
+        except OSError:
+            pass
+
+
 # ----------------------------------------------------------------- none -----
 @fault("none", "normal",
        "No fault: a labeled normal-operation session (negative examples).")

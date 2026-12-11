@@ -128,6 +128,12 @@ def process_aggregates(procs: pd.DataFrame, tl: pd.DataFrame, sec: np.ndarray) -
 
 
 # ---------------------------------------------------------------- labels ----
+def is_legacy(s: dict) -> bool:
+    """Injector 0.1 cpu_hog / memory_leak were too weak to degrade the machine
+    (see DESIGN.md pilot findings); their sessions are left out of the dataset."""
+    return s.get("injector_version") == "0.1.0" and s["fault"] in ("cpu_hog", "memory_leak")
+
+
 def attach_sessions(tl: pd.DataFrame, sessions: list[dict]) -> pd.DataFrame:
     sec = tl.index.to_numpy()
     phase = np.full(len(sec), "unlabeled", dtype=object)
@@ -141,6 +147,9 @@ def attach_sessions(tl: pd.DataFrame, sessions: list[dict]) -> pd.DataFrame:
                               s["fault_end"], s["recovery_end"])
         in_s = (sec >= b0) & (sec < r1)
         if not in_s.any():
+            continue
+        if is_legacy(s):
+            phase[in_s] = "excluded"
             continue
         session[in_s] = s["session_id"]
         base, ramp = in_s & (sec < f0), in_s & (sec >= f0) & (sec < min(r0, f1))
@@ -272,8 +281,9 @@ def event_counts(events: pd.DataFrame, pevents: pd.DataFrame, ends: np.ndarray,
     out["p__starts"] = count(np.sort(starts.ts.to_numpy())) if len(starts) else np.zeros(len(ends))
     exits = pevents[pevents.kind == "exit"] if not pevents.empty else pevents
     out["p__exits"] = count(np.sort(exits.ts.to_numpy())) if len(exits) else np.zeros(len(ends))
-    tmp = (starts[starts.exe.fillna("").str.contains(r"\\Temp\\", case=False)]
-           if len(starts) else starts)
+    in_temp = (starts.exe.fillna("") + " " + starts.cmdline.fillna("")).str.contains(
+        r"\\Temp\\|\\AppData\\Local\\Temp", case=False, regex=True) if len(starts) else None
+    tmp = starts[in_temp] if len(starts) else starts
     out["p__starts_from_temp"] = count(np.sort(tmp.ts.to_numpy())) if len(tmp) else np.zeros(len(ends))
     rep = np.zeros(len(ends))
     if len(starts):
@@ -307,6 +317,7 @@ def build_windows(tl: pd.DataFrame, run: dict, window: int, step: int) -> pd.Dat
 
     at = tl.iloc[idx]
     df = pd.DataFrame(feats)
+    keep = (at.phase != "excluded").to_numpy()
     df.insert(0, "t", ends)
     meta = {
         "machine_id": run["meta"].get("machine_id"), "run_id": run["meta"].get("run_id"),
@@ -322,7 +333,7 @@ def build_windows(tl: pd.DataFrame, run: dict, window: int, step: int) -> pd.Dat
     blk = (ends // 600).astype(str)
     df.insert(1, "group", np.where(pd.isna(df.session_id), f"{df.run_id.iloc[0]}-u" + blk,
                                    df.session_id.astype(str)))
-    return df
+    return df[keep].reset_index(drop=True)
 
 
 # ------------------------------------------------------------------ main ----

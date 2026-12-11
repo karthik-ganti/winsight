@@ -23,9 +23,17 @@ import psutil
 
 from .faults import REGISTRY, cleanup_work_dir, fault_entry
 
-INJECTOR_VERSION = "0.2.0"  # 0.2: cpu_hog oversubscribes, memory_leak thrashes
+INJECTOR_VERSION = "0.3.0"  # 0.2: cpu_hog oversubscribes, memory_leak thrashes; 0.3: suspicious_sim
 DEFAULT_CAMPAIGN = ["cpu_hog", "memory_leak", "disk_io", "resource_leak",
-                    "crash_loop", "heavy_workload", "none"]
+                    "crash_loop", "heavy_workload", "suspicious_sim", "none"]
+
+
+def keep_awake(on: bool) -> None:
+    """Stop Windows from sleeping while sessions run (released when the process exits)."""
+    import ctypes
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+    flags = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if on else 0)
+    ctypes.windll.kernel32.SetThreadExecutionState(flags)
 
 
 def agent_status(raw_dir: Path, machine_id: str, max_age: float = 20.0) -> dict | None:
@@ -204,6 +212,7 @@ def main(argv=None) -> None:
                  f"(no fresh heartbeat in {args.raw}/{args.machine_id}). "
                  "Start it first:  python -m agent   (or pass --no-agent-check)")
     labels = Path(args.labels)
+    keep_awake(True)
 
     if args.cmd == "run":
         run_session(args.fault, args.intensity, args.ramp, args.hold, args.baseline,
@@ -228,6 +237,7 @@ def main(argv=None) -> None:
                 print("campaign stopped.")
                 break
             agent = agent_status(Path(args.raw), args.machine_id) or agent
+    keep_awake(False)
 
 
 if __name__ == "__main__":
