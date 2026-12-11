@@ -6,8 +6,9 @@ Two non-conformity scores:
   Smallest sets on average, but can be EMPTY when the model is very confident
   (qhat close to 0) and a window gets a slightly lower top probability.
 * APS  ("adaptive prediction sets"): score = total probability of the classes ranked
-  at or above the true class; set = top-ranked classes until the cumulative
-  probability reaches qhat. Never empty, and sets grow where the model is unsure.
+  at or above the true class; set = top-ranked classes whose cumulative probability
+  stays within qhat (always at least the top class). Never empty, and sets grow where
+  the model is unsure.
 
 The system reports a diagnosis as *certain* only when the set holds exactly one cause.
 """
@@ -35,8 +36,10 @@ def sets(p: np.ndarray, qhat: float, method: str = "aps") -> np.ndarray:
         return p >= 1 - qhat
     order = np.argsort(-p, axis=1)
     sorted_p = np.take_along_axis(p, order, axis=1)
-    before = np.cumsum(sorted_p, axis=1) - sorted_p  # mass ranked strictly above each class
-    keep_sorted = before < qhat  # top class always kept (before = 0)
+    # Class kept iff its APS score (mass ranked at or above it) <= qhat, which matches
+    # scores() exactly, so coverage is 1 - alpha; the top class is always kept (never empty).
+    keep_sorted = np.cumsum(sorted_p, axis=1) <= qhat
+    keep_sorted[:, 0] = True
     out = np.zeros_like(p, dtype=bool)
     np.put_along_axis(out, order, keep_sorted, axis=1)
     return out

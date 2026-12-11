@@ -29,4 +29,4 @@ def test_aps_never_empty_lac_can_be():
 
 def test_aps_set_grows_with_ambiguity():
     p = np.array([[0.98, 0.01, 0.01], [0.40, 0.35, 0.25]])
-    assert cp.sets(p, 0.9, "aps").sum(1).tolist() == [1, 3]
+    assert cp.sets(p, 0.9, "aps").sum(1).tolist() == [1, 2]
