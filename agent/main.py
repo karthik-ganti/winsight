@@ -136,19 +136,30 @@ def main(argv=None) -> None:
 
     stop = threading.Event()
     live_loop, extra = None, []
+    # Live inference and the cloud link are optional: a data-collection machine needs only
+    # psutil + pywin32, so their heavier dependencies are imported only when actually used.
     if not args.no_live:
-        from .live import Engine, LiveBuffer, TeeStorage
-        buffer = LiveBuffer()
-        engine = Engine(Path(args.models), buffer)
-        if engine.ready:
-            storage = TeeStorage(storage, buffer)
-            from .service import LiveLoop
-            live_loop = LiveLoop(engine, storage, stop, out_dir / "incidents.jsonl")
-            extra.append(live_loop)
-        else:
+        if not any(Path(args.models).glob("*.joblib")):
             log.warning("no trained models in %s - running in collect-only mode", args.models)
-    from .cloud import CloudClient
-    client = CloudClient.from_file(Path(args.cloud_config))
+        else:
+            try:
+                from .live import Engine, LiveBuffer, TeeStorage
+            except ImportError as exc:
+                log.warning("live inference unavailable (%s) - running in collect-only mode", exc)
+            else:
+                buffer = LiveBuffer()
+                engine = Engine(Path(args.models), buffer)
+                if engine.ready:
+                    storage = TeeStorage(storage, buffer)
+                    from .service import LiveLoop
+                    live_loop = LiveLoop(engine, storage, stop, out_dir / "incidents.jsonl")
+                    extra.append(live_loop)
+                else:
+                    log.warning("incomplete models in %s - running in collect-only mode", args.models)
+    client = None
+    if Path(args.cloud_config).exists():
+        from .cloud import CloudClient
+        client = CloudClient.from_file(Path(args.cloud_config))
     if client is not None:
         from .actions import ActionExecutor
         from .service import CloudLoop
