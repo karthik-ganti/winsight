@@ -123,8 +123,9 @@ function authForm(title, register) {
     }
   });
 }
-const viewLogin = () => authForm("Log in", false);
-const viewRegister = () => authForm("Create account", true);
+// Function declarations (not const) so the routes table above can reference them.
+function viewLogin() { return authForm("Log in", false); }
+function viewRegister() { return authForm("Create account", true); }
 
 // ---------------------------------------------------------------- devices --
 async function viewDevices() {

@@ -9,6 +9,7 @@
           --shadow: none; }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* keep the hidden attribute working over display rules */
 body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
        background: var(--bg); color: var(--text); }
 a { color: var(--brand); text-decoration: none; }
