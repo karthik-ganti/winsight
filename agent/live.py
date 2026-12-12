@@ -199,8 +199,19 @@ class Engine:
         else:
             a["uncertain"] = a["confidence"] < self.abstain_conf
         a["cause_probs"] = {c: round(float(p), 3) for c, p in zip(self.rc["classes"], proba)}
+        # Early warning: the hybrid detectors (default, see ml/hybrid.py) or the ML risk threshold.
+        a["early_alarm"], a["warning_reasons"], a["time_to_impact_s"] = a["risk"] >= self.warn_risk, [], None
+        if self.meta.get("early_warning") == "hybrid":
+            row = self.hybrid_row(tl)
+            if row is not None:
+                from ml import hybrid as hy
+                a["early_alarm"] = bool(row.get("alarm"))
+                a["warning_reasons"] = hy.reasons(row)
+                a["warning_kinds"] = [k for k in ("cpu_saturation", "disk_saturation", "memory_trend") if row.get(k)]
+                if row.get("memory_trend"):
+                    a["time_to_impact_s"] = _f(row.get("time_to_exhaustion_s"))
         a["state"] = ("incident" if a["slow"] or a["exhausted"]
-                      else "warning" if a["risk"] >= self.warn_risk else "ok")
+                      else "warning" if a["early_alarm"] else "ok")
         a["_X_rc"], a["_k"], a["_X_ew"] = X_rc, k, X_ew
         a["top_processes"] = top_processes(run["processes"])
         a["evidence"] = evidence_for(a["cause"], run, a["top_processes"])
@@ -210,6 +221,13 @@ class Engine:
                 self._probe_hist[c].extend(recent[c].dropna().tolist())
         self.last = a
         return a
+
+    def hybrid_row(self, tl: pd.DataFrame):
+        from ml import hybrid as hy
+        known = hy.HybridParams.__dataclass_fields__
+        params = hy.HybridParams(**{k: v for k, v in (self.meta.get("hybrid_params") or {}).items() if k in known})
+        det = hy.detect(tl, params)
+        return None if det.empty else det.iloc[-1]
 
     def baseline(self, tl: pd.DataFrame) -> dict:
         out = {}
@@ -254,7 +272,7 @@ class Engine:
     def update_incident(self, a: dict) -> tuple[dict | None, bool]:
         """Advance the incident state machine. Returns (incident, changed)."""
         now = a["ts"]
-        self._high_streak = self._high_streak + 1 if a["risk"] >= self.warn_risk else 0
+        self._high_streak = self._high_streak + 1 if a.get("early_alarm", a["risk"] >= self.warn_risk) else 0
         active = a["slow"] or a["exhausted"] or self._high_streak >= int(self.meta.get("alarm_persist", 2))
         if active:
             self._healthy_since = None
@@ -271,7 +289,12 @@ class Engine:
             inc.update(risk=round(a["risk"], 3), cause=a["cause"], confidence=round(a["confidence"], 3),
                        uncertain=a["uncertain"],
                        evidence={**a["evidence"], "candidates": a.get("candidates"),
-                                 "cause_probs": a["cause_probs"]})
+                                 "cause_probs": a["cause_probs"],
+                                 "warning_reasons": a.get("warning_reasons") or [],
+                                 "time_to_impact_s": a.get("time_to_impact_s")})
+            if a.get("warning_reasons"):  # re-send only when a different detector fires, not every 5 s
+                changed = changed or inc.get("warning_kinds") != a.get("warning_kinds")
+                inc["warning_reasons"], inc["warning_kinds"] = a["warning_reasons"], a.get("warning_kinds")
             inc["timeline"] = (inc["timeline"] + [{"ts": now, "risk": round(a["risk"], 3),
                                                    "state": a["state"], "cause": a["cause"]}])[-60:]
             if changed:
@@ -299,6 +322,8 @@ def summary_text(inc: dict) -> str:
             "exhaustion": "Memory is close to exhaustion",
             "suspicious": "Suspicious background activity detected",
             "failure": "Application failures detected"}.get(inc["kind"], "Incident")
+    if inc["kind"] == "predicted" and inc.get("warning_reasons"):
+        what += ": " + inc["warning_reasons"][0]
     cause = inc.get("cause", "unknown").replace("_", " ")
     conf = inc.get("confidence") or 0
     if inc.get("uncertain"):

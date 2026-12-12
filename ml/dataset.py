@@ -20,6 +20,7 @@ Targets:
 """
 import argparse
 import json
+import os
 import sqlite3
 import warnings
 from pathlib import Path
@@ -97,6 +98,12 @@ def build_timeline(run: dict) -> pd.DataFrame:
     tl["user_idle_log"] = np.log1p(tl.user_idle_s)
     tl = tl.join(per_second(run["probe"], PROBE_COLS, sec, ffill=None))
     tl = tl.join(per_second_counts(run, sec))
+    # Logical CPUs (for the run-queue-per-core saturation rule of the hybrid early warning).
+    n_cpu = (run.get("meta") or {}).get("cpu_logical")
+    try:
+        tl["n_cpu"] = float(n_cpu) if n_cpu else float(os.cpu_count() or 1)
+    except (TypeError, ValueError):
+        tl["n_cpu"] = float(os.cpu_count() or 1)
     tl.index.name = "sec"
     return tl
 

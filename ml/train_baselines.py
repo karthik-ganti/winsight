@@ -149,12 +149,54 @@ def early_warning(win: pd.DataFrame, tl: pd.DataFrame, horizon: int, figdir: Pat
         if name == "xgboost":
             results["warn_threshold"] = thr
     if full:
+        results["hybrid"] = hybrid_report(d, y, tl, onsets, horizon, k_p)
+        hyb = results["hybrid"]["rows"]["hybrid: headroom + memory trend"]
+        results["deployed_rule"]["rows"]["hybrid (headroom + memory trend)"] = hyb
         results["tradeoff"] = tradeoff_curves(d, y, curves, onsets, horizon, k_p,
-                                              figdir / f"ew_tradeoff_h{horizon}.png")
+                                              figdir / f"ew_tradeoff_h{horizon}.png", points={
+                                                  "hybrid": hyb, "static 90% rule": results["deployed_rule"]["rows"]
+                                                  .get("threshold_90pct @ 0.90")})
     return results
 
 
-def tradeoff_curves(d, y, curves: dict, onsets, horizon, persist, path: Path) -> dict:
+def hybrid_windows(d: pd.DataFrame, tl: pd.DataFrame, params=None) -> pd.DataFrame:
+    """Hybrid detector outputs at each window's end second."""
+    from . import hybrid as hy
+    det = hy.detect(tl.set_index("sec", drop=False), params).reset_index(drop=True)
+    det["machine_id"], det["_sec"] = tl.machine_id.to_numpy(), tl.sec.to_numpy()
+    m = d[["machine_id", "t"]].merge(det, left_on=["machine_id", "t"], right_on=["machine_id", "_sec"], how="left")
+    return m
+
+
+def hybrid_report(d, y, tl, onsets, horizon, persist) -> dict:
+    """Ablation, per-cause results and parameter sensitivity of the hybrid early warning."""
+    from dataclasses import replace
+
+    from . import hybrid as hy
+    m = hybrid_windows(d, tl)
+    f = lambda c: m[c].fillna(False).to_numpy(dtype=bool)  # noqa: E731
+    ev = lambda a: ew_metrics(d, y, a.astype(float), 0.5, onsets, horizon, persist=persist)  # noqa: E731
+    rows = {
+        "CPU headroom only": ev(f("cpu_saturation")),
+        "disk headroom only": ev(f("disk_saturation")),
+        "memory trend only": ev(f("memory_trend")),
+        "first design: queue/latency saturation + memory trend": ev(
+            f("cpu_queue_saturation") | f("disk_latency_saturation") | f("memory_trend")),
+        "hybrid: headroom + memory trend": ev(f("alarm")),
+    }
+    base = hy.HybridParams()
+    sens = {}
+    for name, kw in (("busy >= 85%", {"cpu_busy_pct": 85.0, "disk_busy_pct": 85.0}),
+                     ("busy >= 95%", {"cpu_busy_pct": 95.0, "disk_busy_pct": 95.0}),
+                     ("trend window 60 s", {"trend_s": 60}), ("trend window 120 s", {"trend_s": 120}),
+                     ("trend R² >= 0.7", {"min_r2": 0.7}), ("trend R² >= 0.9", {"min_r2": 0.9}),
+                     ("sustain 4 of 8 s", {"sustain_frac": 0.5}), ("sustain 7 of 8 s", {"sustain_frac": 0.875})):
+        mm = hybrid_windows(d, tl, replace(base, **kw))
+        sens[name] = ev(mm["alarm"].fillna(False).to_numpy(dtype=bool))
+    return {"params": hy.params_dict(base), "rows": rows, "sensitivity": sens}
+
+
+def tradeoff_curves(d, y, curves: dict, onsets, horizon, persist, path: Path, points: dict | None = None) -> dict:
     """Event-level operating curves: share of onsets warned vs false alarms per hour."""
     out = {}
     fig, ax = plt.subplots(figsize=(6.5, 4.5))
@@ -171,6 +213,12 @@ def tradeoff_curves(d, y, curves: dict, onsets, horizon, persist, path: Path) ->
         out[name] = pts
         label = "static threshold (CPU/mem/disk)" if name == "threshold_90pct" else f"{name} [M+P+E]"
         ax.plot([p[0] for p in pts], [p[1] for p in pts], marker=".", color=colors.get(name), label=label)
+    for (label, r), mk in zip((points or {}).items(), ("*", "s")):
+        if not r:
+            continue
+        w, n = map(int, r["onsets_warned"].split("/"))
+        ax.plot([r["false_alarms_per_h"] or 0], [w / max(n, 1)], marker=mk, ms=13 if mk == "*" else 7,
+                ls="none", color="#2a9d5c" if mk == "*" else "#555555", label=f"{label} (fixed rule)")
     ax.axvline(2.0, ls="--", color="grey", lw=1)
     ax.text(2.05, 0.02, "budget 2/h", color="grey", fontsize=8)
     ax.set_xlim(0, 15)
@@ -556,6 +604,35 @@ def write_report(res: dict, path: Path) -> None:
                          f"{_f(r['false_alarms_per_h'], 1)} | {r['alarm_time_share']:.1%} | "
                          f"{r['precision']:.3f} | {r['recall']:.3f} |")
             L += ["", f"![tradeoff](figures/ew_tradeoff_h{res['horizon']}.png)", ""]
+        hy = ew.get("hybrid")
+        if hy:
+            L += ["### Hybrid early warning (explainable detectors, no training)", "",
+                  "Sudden faults: CPU or disk busy >= 90% for most of the last 8 s. Gradual faults: linear "
+                  "trend of commit charge over 90 s extrapolated to the exhaustion level (93%), alarm when "
+                  "it would be reached within 60 s and growth is steady (R² >= 0.8). Same 2-window alarm "
+                  "rule and metrics as above. See `ml/hybrid.py`.", "",
+                  "| variant | onsets warned | median lead (s) | false alarms/h | healthy time in alarm |",
+                  "|---|---|---|---|---|"]
+            for name, r in hy["rows"].items():
+                L.append(f"| {name} | {r['onsets_warned']} | {_f(r['median_lead_s'], 0)} | "
+                         f"{_f(r['false_alarms_per_h'], 1)} | {r['alarm_time_share']:.1%} |")
+            hyb = hy["rows"]["hybrid: headroom + memory trend"]
+            st = ew["deployed_rule"]["rows"].get("threshold_90pct @ 0.90")
+            causes = sorted(set(hyb["by_cause"]) | set((st or {}).get("by_cause", {})))
+            L += ["", "Per cause (warned/total, median lead s):", "", "| cause | hybrid | static 90% rule |",
+                  "|---|---|---|"]
+            for c in causes:
+                a, b = hyb["by_cause"].get(c), (st or {}).get("by_cause", {}).get(c)
+                L.append(f"| {c} | {a['warned']} ({_f(a['median_lead_s'], 0)}) | " if a else f"| {c} | - | ")
+                L[-1] += f"{b['warned']} ({_f(b['median_lead_s'], 0)}) |" if b else "- |"
+            L += ["", "Sensitivity to the fixed parameters (one change at a time):", "",
+                  "| change | onsets warned | median lead (s) | false alarms/h |", "|---|---|---|---|",
+                  f"| (defaults) | {hyb['onsets_warned']} | {_f(hyb['median_lead_s'], 0)} | "
+                  f"{_f(hyb['false_alarms_per_h'], 1)} |"]
+            for name, r in hy["sensitivity"].items():
+                L.append(f"| {name} | {r['onsets_warned']} | {_f(r['median_lead_s'], 0)} | "
+                         f"{_f(r['false_alarms_per_h'], 1)} |")
+            L.append("")
         cal = ew.get("calibration")
         if cal:
             L += [f"Calibration of XGBoost [M+P+E] risk scores: Brier {cal['brier']:.3f}, "
@@ -631,6 +708,8 @@ def export_live_meta(res: dict, data_dir: Path, modeldir: Path) -> None:
     ew, rc = res["early_warning"], res["root_cause"]
     meta = {"generated": time.strftime("%Y-%m-%d %H:%M"), "horizon": res["horizon"],
             "warn_risk": ew.get("warn_threshold", 0.5), "alarm_persist": ALARM_PERSIST,
+            "early_warning": "hybrid" if ew.get("hybrid") else "ml",
+            "hybrid_params": (ew.get("hybrid") or {}).get("params"),
             "abstain_conf": ABSTAIN_CONF}
     if rc.get("conformal"):
         meta["conformal_qhat"] = rc["conformal"]["qhat"]

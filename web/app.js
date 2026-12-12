@@ -278,6 +278,10 @@ async function viewIncident(id) {
                                  : "Treat the cause as a hint."}</p>` : ""}
       ${i.status === "open" ? '<button id="ack">Acknowledge</button>' : ""}
     </div>
+    ${ev.warning_reasons?.length ? `<div class="card"><h2>Why we warned</h2>
+      ${ev.time_to_impact_s != null ? `<p><b>Expected impact in about ${Math.round(ev.time_to_impact_s)} s</b></p>` : ""}
+      <ul class="recs">${ev.warning_reasons.map((r) => `<li>${esc(r.charAt(0).toUpperCase() + r.slice(1))}</li>`).join("")}</ul>
+    </div>` : ""}
     <div class="card"><h2>Why the model thinks so</h2>
       <p class="small muted">Signals that pushed the diagnosis towards (red) or away from (green) this cause (SHAP).</p>
       ${(i.explanation || []).map((f) => `<div class="factor">

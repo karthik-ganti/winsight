@@ -27,7 +27,8 @@ from sklearn.model_selection import StratifiedGroupKFold
 from sklearn.preprocessing import LabelEncoder
 
 from .train_baselines import (ALARM_PERSIST, RCA_MIN_PROGRESS, SEED, _pos_weight, degradation_onsets,
-                              ew_metrics, feature_cols, make_model, n_splits_for, tune_threshold)
+                              ew_metrics, feature_cols, hybrid_windows, make_model, n_splits_for,
+                              tune_threshold)
 
 RELATIVE_HINTS = ("pct", "share")
 
@@ -106,6 +107,18 @@ def early_warning_transfer(win: pd.DataFrame, onsets: pd.DataFrame, cols: list[s
             "pr_auc_check": float(average_precision_score(y[tem], p))}
 
 
+def hybrid_on_machine(win: pd.DataFrame, tl: pd.DataFrame, onsets: pd.DataFrame, held: str,
+                      horizon: int = 60) -> dict:
+    """The hybrid detectors need no training: just run them on the held-out machine."""
+    d = win[(win.y_now == 0) & (win.machine_id == held)].reset_index(drop=True)
+    y = d[f"y_fut_{horizon}"].to_numpy()
+    if not y.any():
+        return {"skipped": "no positives"}
+    alarm = hybrid_windows(d, tl[tl.machine_id == held])["alarm"].fillna(False).to_numpy(dtype=float)
+    r = ew_metrics(d, y, alarm, 0.5, onsets[onsets.machine_id == held], horizon, persist=ALARM_PERSIST)
+    return {k: r[k] for k in ("onsets_warned", "median_lead_s", "false_alarms_per_h", "alarm_time_share")}
+
+
 def write_report(res: dict, path: Path) -> None:
     L = ["# Cross-machine generalisation", "",
          f"Generated {time.strftime('%Y-%m-%d %H:%M')}. Split unit: **{res['split_by']}**. "
@@ -138,6 +151,11 @@ def write_report(res: dict, path: Path) -> None:
                      f"{'-' if m['median_lead_s'] is None else round(m['median_lead_s'])} | "
                      f"{m['false_alarms_per_h']:.1f} | {m['alarm_time_share']:.1%} | "
                      f"{s['onsets_warned']} / {s['false_alarms_per_h']:.1f} |")
+        h = r.get("hybrid", {})
+        if h and "skipped" not in h:
+            L.append(f"| {held} | **hybrid (no training)** | - | {h['onsets_warned']} | "
+                     f"{'-' if h['median_lead_s'] is None else round(h['median_lead_s'])} | "
+                     f"{h['false_alarms_per_h']:.1f} | {h['alarm_time_share']:.1%} | |")
     path.write_text("\n".join(L) + "\n", encoding="utf8")
 
 
@@ -172,6 +190,7 @@ def main(argv=None) -> None:
             r["root_cause"][fs] = {"transfer": root_cause_transfer(win, cols, held),
                                    "within": root_cause_within(win, cols, held)}
             r["early_warning"][fs] = early_warning_transfer(win, onsets, cols, held)
+        r["hybrid"] = hybrid_on_machine(win, tl, onsets, held)
         res["held_out"][held] = r
     Path(args.reports).mkdir(parents=True, exist_ok=True)
     Path(args.reports, "cross_machine.json").write_text(json.dumps(res, indent=2, default=str))
