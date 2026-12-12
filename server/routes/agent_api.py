@@ -42,7 +42,8 @@ def heartbeat(body: HeartbeatIn, request: Request, device: Device = Depends(curr
     device.agent_version = body.agent_version or device.agent_version
     device.status = {"cpu_pct": body.cpu_pct, "mem_pct": body.mem_pct, "commit_pct": body.commit_pct,
                      "disk_busy_pct": body.disk_busy_pct,
-                     "top_processes": [p.model_dump() for p in body.top_processes]}
+                     "top_processes": [p.model_dump() for p in body.top_processes],
+                     "suspended": [p.model_dump() for p in body.suspended]}
     db.add(Snapshot(device_id=device.id, ts=body.ts, cpu_pct=body.cpu_pct, mem_pct=body.mem_pct,
                     commit_pct=body.commit_pct, disk_busy_pct=body.disk_busy_pct,
                     risk=body.risk, state=body.state))

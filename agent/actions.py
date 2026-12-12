@@ -38,6 +38,12 @@ class ActionExecutor:
         self.public_key = load_public_key(public_key_pem)
         self.state_file = Path(state_file)
         self.seen = set(json.loads(self.state_file.read_text())) if self.state_file.exists() else set()
+        # Processes we suspended stay listed (with Resume) even though they no longer use CPU.
+        self.suspended_file = self.state_file.with_name("suspended.json")
+        try:
+            self.suspended: dict[str, dict] = json.loads(self.suspended_file.read_text())
+        except (OSError, ValueError):
+            self.suspended = {}
         self.recovery_probe = recovery_probe  # callable -> dict with "risk"/"cpu_pct"/"state"
         self.settle_s = settle_s
         self.protected_pids = {os.getpid(), *[p.pid for p in psutil.Process().parents()]}
@@ -117,6 +123,7 @@ class ActionExecutor:
                 done.append(c)
             except psutil.NoSuchProcess:
                 pass  # child exited on its own in the meantime
+        self._track(action, done)
         if action == "terminate":
             gone, alive = psutil.wait_procs(done, timeout=5)
             for p in alive:
@@ -126,6 +133,41 @@ class ActionExecutor:
                     pass
         return f"{action} applied to {root_name} (PID {root.pid})" + \
             (f" and {len(done) - 1} child process(es)" if len(done) > 1 else "")
+
+    def _track(self, action: str, procs: list) -> None:
+        for p in procs:
+            key = str(p.pid)
+            if action == "suspend":
+                try:
+                    self.suspended[key] = {"pid": p.pid, "name": p.name(), "create_time": p.create_time(),
+                                           "since": time.time()}
+                except psutil.Error:
+                    pass
+            elif action in ("resume", "terminate"):
+                self.suspended.pop(key, None)
+        self._save_suspended()
+
+    def suspended_list(self) -> list[dict]:
+        """Processes this agent suspended that still exist and are still the same program."""
+        alive = {}
+        for key, rec in self.suspended.items():
+            try:
+                p = psutil.Process(rec["pid"])
+                if abs(p.create_time() - rec["create_time"]) <= 2:
+                    alive[key] = rec
+            except (psutil.Error, KeyError, TypeError):
+                pass
+        if len(alive) != len(self.suspended):
+            self.suspended = alive
+            self._save_suspended()
+        return [{"pid": r["pid"], "name": r["name"], "create_time": r["create_time"]} for r in alive.values()]
+
+    def _save_suspended(self) -> None:
+        try:
+            self.suspended_file.parent.mkdir(parents=True, exist_ok=True)
+            self.suspended_file.write_text(json.dumps(self.suspended))
+        except OSError as exc:
+            log.warning("could not save suspended list: %s", exc)
 
     @staticmethod
     def _apply(action: str, p: psutil.Process) -> None:

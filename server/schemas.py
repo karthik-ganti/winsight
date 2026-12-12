@@ -78,6 +78,7 @@ class HeartbeatIn(BaseModel):
     risk: float | None = Field(default=None, ge=0, le=1)
     state: Literal["ok", "warning", "incident"] = "ok"
     top_processes: list[ProcessInfo] = Field(default_factory=list, max_length=20)
+    suspended: list[ProcessInfo] = Field(default_factory=list, max_length=50)
     agent_version: str = ""
 
 

@@ -165,6 +165,7 @@ async function viewDevice(id) {
       api(`/api/incidents?device_id=${id}&limit=10`), api(`/api/devices/${id}/commands`)]);
     const s = d.status || {};
     const procs = s.top_processes || [];
+    const paused = s.suspended || [];
     view.innerHTML = `
       <div class="row spread"><h1>${esc(d.name)}</h1><span class="pill ${esc(d.state)}">${esc(d.state)}</span></div>
       <div class="card">
@@ -185,11 +186,22 @@ async function viewDevice(id) {
             <td><button data-proc="${i}">Act</button></td></tr>`).join("")}
         </table></div>` : '<p class="muted">No data yet.</p>'}
       </div>
+      ${paused.length ? `<div class="card"><h2>Paused by WinSight</h2>
+        <p class="small muted">These programs are suspended. Resume them when the PC has recovered, or end them.</p>
+        <div class="table-wrap"><table><tr><th>Process</th><th class="num">PID</th><th></th></tr>
+          ${paused.map((p, i) => `<tr><td>${esc(p.name)}</td><td class="num">${p.pid}</td>
+            <td class="row"><button data-resume="${i}">Resume</button>
+              <button class="danger" data-end="${i}">End</button></td></tr>`).join("")}
+        </table></div></div>` : ""}
       <div class="card"><h2>Recent incidents</h2>${incs.length ? incidentTable(incs) : '<p class="muted">None.</p>'}</div>
       <div class="card"><h2>Remote actions</h2>${commandTable(cmds)}</div>
       <p><button class="link" id="del">Remove this device</button></p>`;
     view.querySelectorAll("[data-proc]").forEach((b) =>
       b.addEventListener("click", () => actionDialog(id, procs[+b.dataset.proc], null)));
+    view.querySelectorAll("[data-resume]").forEach((b) =>
+      b.addEventListener("click", () => actionDialog(id, paused[+b.dataset.resume], null, "resume")));
+    view.querySelectorAll("[data-end]").forEach((b) =>
+      b.addEventListener("click", () => actionDialog(id, paused[+b.dataset.end], null, "terminate")));
     $("#del").addEventListener("click", async () => {
       if (!confirm(`Remove ${d.name}? The agent will stop reporting.`)) return;
       await api(`/api/devices/${id}`, { method: "DELETE" });
@@ -306,14 +318,14 @@ function timelineTable(tl) {
 }
 
 // ----------------------------------------------------------------- action --
-function actionDialog(deviceId, proc, incidentId) {
+function actionDialog(deviceId, proc, incidentId, preset = null) {
   const m = $("#modal");
   const canTree = proc.group && proc.group.count > 1;
   m.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="mt">
     <h2 id="mt">Action on ${esc(proc.name)} (PID ${proc.pid})</h2>
     <form id="af">
       <label>Action <select name="action">${Object.entries(ACTIONS)
-        .map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></label>
+        .map(([k, v]) => `<option value="${k}" ${k === preset ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
       ${canTree ? `<label class="row" style="font-weight:400"><input type="checkbox" name="tree">
         Also apply to its child processes</label>` : ""}
       <p class="small muted">The agent double-checks the request: protected system processes, other users'

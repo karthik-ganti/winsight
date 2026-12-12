@@ -92,6 +92,11 @@ def test_heartbeat_requires_valid_signature(env):
     devices = client.get("/api/devices", headers=auth).json()
     assert devices[0]["online"] and devices[0]["status"]["top_processes"][0]["name"] == "chrome.exe"
 
+    paused = {**HEARTBEAT, "ts": time.time(), "suspended": [{"pid": 4321, "name": "leaky.exe", "create_time": 9.5}]}
+    assert agent_post(client, dev, "/api/agent/heartbeat", paused).status_code == 200
+    status = client.get("/api/devices", headers=auth).json()[0]["status"]
+    assert status["suspended"][0]["name"] == "leaky.exe"
+
 
 def test_incident_alert_and_cooldown(env):
     client, sent = env

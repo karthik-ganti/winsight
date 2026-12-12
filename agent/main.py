@@ -162,14 +162,15 @@ def main(argv=None) -> None:
         client = CloudClient.from_file(Path(args.cloud_config))
     if client is not None:
         from .actions import ActionExecutor
-        from .service import CloudLoop
+        from .service import CloudLoop, LatestSnapshot
+        storage = snapshot = LatestSnapshot(storage)
         executor = None
         if not args.no_actions:
             probe = (lambda: {k: live_loop.last.get(k) for k in ("risk", "state", "cpu_pct", "mem_pct")}
                      ) if live_loop else None
             executor = ActionExecutor(client.device_id, client.public_key,
                                       out_dir / "command_nonces.json", recovery_probe=probe)
-        cloud = CloudLoop(client, live_loop, executor, stop, AGENT_VERSION)
+        cloud = CloudLoop(client, live_loop, executor, stop, AGENT_VERSION, snapshot=snapshot)
         if live_loop:
             live_loop.on_incident = cloud.submit_incident
         extra.append(cloud)

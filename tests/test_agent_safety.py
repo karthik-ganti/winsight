@@ -172,3 +172,21 @@ def test_recovery_is_reported(key, tmp_path, sleeper):
                         recovery_probe=lambda: next(states), settle_s=0)
     r = ex.handle(target_cmd(key, sleeper, "lower_priority"))
     assert r["status"] == "succeeded" and r["recovered"] is True
+
+
+def test_suspended_processes_stay_listed_until_resumed(key, executor, sleeper, tmp_path):
+    assert executor.handle(target_cmd(key, sleeper, "suspend"))["status"] == "succeeded"
+    listed = executor.suspended_list()
+    assert [p["pid"] for p in listed] == [sleeper.pid]
+    # survives an agent restart
+    again = ActionExecutor(DEVICE, public_key_pem(key), tmp_path / "nonces.json", settle_s=0)
+    assert [p["pid"] for p in again.suspended_list()] == [sleeper.pid]
+    assert executor.handle(target_cmd(key, sleeper, "resume"))["status"] == "succeeded"
+    assert executor.suspended_list() == []
+
+
+def test_suspended_entry_dropped_when_process_exits(key, executor, sleeper):
+    executor.handle(target_cmd(key, sleeper, "suspend"))
+    sleeper.kill()
+    sleeper.wait(timeout=10)
+    assert executor.suspended_list() == []
