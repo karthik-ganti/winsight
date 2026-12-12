@@ -96,9 +96,22 @@ session-grouped folds.
 * **Early warning does not transfer, root cause does.** Training on the earlier agent runs and
   testing on the overnight run (`python -m ml.cross_machine --split-by run`): root-cause
   macro-F1 0.94-0.99, but early warning warns only 1-5 of 15-25 onsets versus 6-11 for the
-  static rule. The early-warning models fit session-specific patterns. Proposed direction:
-  hybrid early warning (resource-saturation rule for abrupt faults + trend extrapolation such as
-  time-to-commit-exhaustion for gradual ones), with ML used for root cause and explanation.
+  static rule. The early-warning models fit session-specific patterns.
+* **Deployed design: hybrid early warning, ML for diagnosis** (`ml/hybrid.py`, no training).
+  Sudden faults: CPU or disk busy >= 90% for at least 60% of the last 8 s. Gradual faults: a
+  least-squares trend of commit charge over the last 90 s is extrapolated to the exhaustion level
+  (93%); it alarms when exhaustion is <= 60 s away, growth is >= 1 %/min and the trend is steady
+  (R² >= 0.8). Every alarm carries a plain-language reason ("memory use is growing 6.4% per
+  minute and will run out in about 48 s"). Same 2-window alarm rule and metrics as above:
+  19/40 onsets warned, 23 s median lead, 2.1 false alarms/h, 1.5% of healthy time in alarm
+  (static rule 17/40, 21 s, 1.6/h). The gain is in memory leaks: 7/7 warned at 41 s median lead
+  versus 5/7 at 21 s; CPU (5/8) and disk (6/9) match the static rule, and heavy legitimate work
+  is never warned as an incident (0/8). It transfers across runs where the ML models did not
+  (8/15 and 11/25 onsets vs 1/15 and 5/25 for XGBoost). Sensitivity: busy >= 85% gives 20/40 at
+  2.4/h, >= 95% gives 14/40 at 1.9/h. An earlier variant that required run-queue or disk-latency
+  saturation fired only 3-13 s ahead (13/40) and was dropped; gating alarms with the ML root
+  cause changed nothing and is not used. Replaying a recorded memory-leak session through the
+  live agent produced the warning 48 s before exhaustion with a countdown of 48 → 32 → 16 → 3 s.
 * **Crashes and handle leaks never caused a slowdown** (0% degraded seconds), confirming that
   they belong to root-cause analysis, not early warning.
 * **Data-quality note.** A system service (svchost) doing steady 21 MB/s bursts all night drops
@@ -106,9 +119,10 @@ session-grouped folds.
   nevertheless the second most important early-warning feature. Process I/O features should be
   computed from all processes, not only the top-K.
 
-Next steps for early warning: more sessions and a second machine (VirtualBox VM), per-process
-I/O totals instead of top-K statistics, longer input context for the sequence models, and
-reporting the event-level trade-off curve (onsets warned vs false alarms per hour).
+Next steps for early warning: a second physical machine (data collection running) for a real
+leave-one-machine-out test, per-process I/O totals instead of top-K statistics, and a trend
+detector for disk-space and handle exhaustion. The event-level trade-off curve (onsets warned vs
+false alarms per hour) is in `reports/figures/ew_tradeoff_h60.png`.
 
 ## 4. Root-cause classes
 

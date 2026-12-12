@@ -125,6 +125,8 @@ the response to its heartbeat.
 | FR-A9 | Execute remote commands only after verifying the signature, device ID, expiry, nonce, allowlist and target safety; report the result and whether the machine recovered. |
 | FR-A10 | Provide a switch (`--no-actions`) that disables remote actions completely. |
 | FR-A11 | Optionally start hidden at every logon (`python -m agent install`) and keep telemetry for a limited time (default 72 h) so disk use stays bounded. |
+| FR-A12 | Raise early warnings with the hybrid detector: sustained CPU or disk saturation, and commit-charge trend extrapolated to a time-to-exhaustion; each warning carries a plain-language reason and, for memory, the expected time to impact. |
+| FR-A13 | Remember processes it suspended (across restarts) and report them in every heartbeat so they can be resumed or ended remotely. |
 
 ### 3.2 Fault-injection lab
 | ID | Requirement |
@@ -145,6 +147,7 @@ the response to its heartbeat.
 | FR-M5 | Produce SHAP explanations (global and per-prediction). |
 | FR-M6 | Produce calibrated uncertainty with split-conformal prediction sets; output "uncertain" when the set does not contain exactly one class. |
 | FR-M7 | Tune the alarm threshold for a false-alarm budget (≤ 2 per hour) and export the models and metadata for the agent. |
+| FR-M8 | Evaluate early warning event-wise with the deployed alarm rule (onsets warned, median lead, false alarms/h), compare the hybrid detector with the static rule and the ML models, and test transfer to unseen runs/machines. |
 
 ### 3.4 Cloud server
 | ID | Requirement |
@@ -161,10 +164,11 @@ the response to its heartbeat.
 | ID | Requirement |
 |---|---|
 | FR-W1 | Device list with live state, risk and online status; device detail with recent trends. |
-| FR-W2 | Incident list and detail: cause, confidence, "uncertain" with candidate causes, SHAP factor chart, evidence (top processes), recommendations. |
+| FR-W2 | Incident list and detail: cause, confidence, "uncertain" with candidate causes, SHAP factor chart, evidence (top processes), recommendations, and for early warnings the reason ("Why we warned") and expected time to impact. |
 | FR-W3 | Action dialog with a confirmation step and an optional "include child processes" choice. |
 | FR-W4 | Settings: create enrollment codes, configure Telegram chat ID and e-mail alerts. |
-| FR-W5 | Installable (manifest + service worker), usable on a phone, works offline for the app shell. |
+| FR-W5 | Installable (manifest + service worker), usable on a phone, works offline for the app shell, receives Web Push notifications. |
+| FR-W6 | Device page lists processes paused by WinSight with Resume and End buttons. |
 
 ---
 
@@ -175,7 +179,7 @@ the response to its heartbeat.
 | NFR-1 | Overhead | Agent CPU ≤ 2% average on a 16-thread laptop | 0.17% (collect only), 0.49% (with live inference) |
 | NFR-2 | Overhead | Agent RAM ≤ 150 MB collect-only; ≤ 400 MB with live ML | 44 MB; about 285 MB peak (built-in TreeSHAP instead of the shap package) |
 | NFR-3 | Latency | One live assessment (with explanation) ≤ 500 ms | 130–200 ms |
-| NFR-4 | Prediction quality | Early warning PR-AUC clearly above the threshold-rule baseline; median lead time ≥ 30 s; ≤ 2 false alarms per hour | 60 sessions: best PR-AUC 0.53 (logreg) / 0.49 (LSTM) vs 0.41 threshold; ~50 s median lead; false-alarm budget not yet met at useful recall (open) |
+| NFR-4 | Prediction quality | Early warning PR-AUC clearly above the threshold-rule baseline; median lead time ≥ 30 s; ≤ 2 false alarms per hour | 60 sessions: ML PR-AUC 0.46-0.53 vs 0.41 threshold, but no ML model beats the rule within the budget. Deployed hybrid: 19/40 onsets, 23 s median lead (memory leaks 7/7 at 41 s), 2.1 false alarms/h (partly met) |
 | NFR-5 | Diagnosis quality | Root-cause macro-F1 ≥ 0.80 on unseen sessions; conformal coverage ≥ 90% | 60 sessions: 0.980 (XGBoost), 0.986 (LSTM); LAC coverage 90.4% |
 | NFR-6 | Explainability | Every incident carries its top contributing factors in plain language | done (SHAP top-6) |
 | NFR-7 | Security | Passwords bcrypt-hashed; agent requests HMAC-signed; commands Ed25519-signed, single-use, expiring; protected processes cannot be targeted | done; 19 automated tests (server API, signing, action executor) |
@@ -209,9 +213,11 @@ result); dashboard endpoints under `/api/*` with bearer tokens.
 **UC-1 Enroll a PC.** The owner signs in → Settings → gets a code → runs
 `python -m agent enroll --server … --code …` → the device appears online.
 
-**UC-2 Early warning.** A background process starts leaking memory → the agent's risk rises
-above the alarm threshold → a "predicted" incident with cause memory_leak and top factors is
-pushed → the owner gets a Telegram alert before the PC becomes slow.
+**UC-2 Early warning.** A background process starts leaking memory → the agent's
+trend detector sees commit charge growing steadily → a "predicted" incident is pushed with the
+reason "memory use is growing 6.4% per minute and will run out in about 48 s", cause
+memory_leak and the top processes → the owner gets a phone notification before the PC becomes
+slow.
 
 **UC-3 Remote fix.** The owner opens the incident on the phone → sees the evidence (process name,
 CPU/RAM share) → chooses "Suspend" → confirms → the agent verifies and suspends the process →
