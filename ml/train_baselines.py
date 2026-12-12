@@ -40,6 +40,7 @@ SEED = 42
 FUSION = {"M": ("m__",), "M+P": ("m__", "p__"), "M+P+E": ("m__", "p__", "e__")}
 RCA_MIN_PROGRESS = 0.5   # root cause is judged once the fault is at least half-way up its ramp
 ABSTAIN_CONF = 0.6       # below this max-probability the diagnosis is "uncertain"
+ALARM_PERSIST = 2        # deployed rule: warn only after this many consecutive high-risk windows
 
 
 def feature_cols(df: pd.DataFrame, prefixes: tuple[str, ...]) -> list[str]:
@@ -116,6 +117,7 @@ def early_warning(win: pd.DataFrame, tl: pd.DataFrame, horizon: int, figdir: Pat
     thr_score = np.nanmax(np.c_[d["m__cpu_pct__last"], d["m__mem_pct__last"],
                                 d["m__disk_busy_pct__last"]], axis=1) / 100
     results["models"]["threshold_90pct"] = ew_metrics(d, y, thr_score, 0.9, onsets, horizon)
+    curves = {}
 
     for fs_name, prefixes in FUSION.items():
         X = d[feature_cols(d, prefixes)].to_numpy(dtype=float)
@@ -129,26 +131,77 @@ def early_warning(win: pd.DataFrame, tl: pd.DataFrame, horizon: int, figdir: Pat
             r = ew_metrics(d, y, p, 0.5, onsets, horizon)
             r["train_s"] = round(time.time() - t0, 1)
             results["models"][f"{mname}[{fs_name}]"] = r
+            if fs_name == "M+P+E" and mname in ("xgboost", "logreg"):
+                curves[mname] = p
             if mname == "xgboost" and fs_name == "M+P+E":
                 results["calibration"] = binary_calibration(y, p)
-                thr = tune_threshold(d, y, p, onsets, horizon)
-                results["warn_threshold"] = thr
-                results["models"][f"xgboost[M+P+E] @ tuned {thr:.2f}"] = ew_metrics(d, y, p, thr, onsets, horizon)
+    # Deployed alarm rule: threshold tuned for <= 2 false alarms/h, and the alarm must hold for
+    # ALARM_PERSIST consecutive windows (exactly what the live agent does).
+    curves["threshold_90pct"] = thr_score
+    k_p = ALARM_PERSIST
+    results["deployed_rule"] = {"persist": k_p, "rows": {}}
+    for name, sc in curves.items():
+        thr = 0.9 if name == "threshold_90pct" else tune_threshold(d, y, sc, onsets, horizon, persist=k_p)
+        label = name if name == "threshold_90pct" else f"{name}[M+P+E]"
+        r = ew_metrics(d, y, sc, thr, onsets, horizon, persist=k_p)
+        over = (r["false_alarms_per_h"] or 0) > 2.0 and name != "threshold_90pct"
+        results["deployed_rule"]["rows"][f"{label} @ {thr:.2f}" + (" (budget not reachable)" if over else "")] = r
+        if name == "xgboost":
+            results["warn_threshold"] = thr
+    if full:
+        results["tradeoff"] = tradeoff_curves(d, y, curves, onsets, horizon, k_p,
+                                              figdir / f"ew_tradeoff_h{horizon}.png")
     return results
 
 
-def tune_threshold(d, y, p, onsets, horizon, max_false_per_h: float = 2.0) -> float:
+def tradeoff_curves(d, y, curves: dict, onsets, horizon, persist, path: Path) -> dict:
+    """Event-level operating curves: share of onsets warned vs false alarms per hour."""
+    out = {}
+    fig, ax = plt.subplots(figsize=(6.5, 4.5))
+    colors = {"threshold_90pct": "#999999", "logreg": "#d98b2b", "xgboost": "#3b6fb6"}
+    for name, sc in curves.items():
+        pts = []
+        grid = np.linspace(0.3, 1.0, 29) if name == "threshold_90pct" else np.r_[np.arange(0.05, 0.95, 0.05),
+                                                                              0.95, 0.97, 0.98, 0.99, 0.995]
+        for thr in grid:
+            m = ew_metrics(d, y, sc, thr, onsets, horizon, persist=persist)
+            w, n = map(int, m["onsets_warned"].split("/"))
+            pts.append((m["false_alarms_per_h"] or 0.0, w / max(n, 1), float(thr), m["median_lead_s"]))
+        pts.sort()
+        out[name] = pts
+        label = "static threshold (CPU/mem/disk)" if name == "threshold_90pct" else f"{name} [M+P+E]"
+        ax.plot([p[0] for p in pts], [p[1] for p in pts], marker=".", color=colors.get(name), label=label)
+    ax.axvline(2.0, ls="--", color="grey", lw=1)
+    ax.text(2.05, 0.02, "budget 2/h", color="grey", fontsize=8)
+    ax.set_xlim(0, 15)
+    ax.set_ylim(0, 1.02)
+    ax.set_xlabel("false alarms per hour of healthy operation")
+    ax.set_ylabel("share of slowdown onsets warned in advance")
+    ax.set_title(f"Early warning operating curves (H={horizon}s, alarm held {persist} windows)")
+    ax.legend(loc="lower right", fontsize=8)
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+    return out
+
+
+def tune_threshold(d, y, p, onsets, horizon, max_false_per_h: float = 2.0, persist: int = 1) -> float:
     """Highest-F1 alarm threshold whose false-alarm rate stays within budget (on OOF scores).
 
     Note: tuned on the same OOF scores it is reported on, so the tuned row is slightly
     optimistic; the untuned 0.5 row is the honest comparison.
     """
     scored = []
-    for thr in np.arange(0.2, 0.96, 0.05):
-        m = ew_metrics(d, y, p, thr, onsets, horizon)
-        scored.append(((m["false_alarms_per_h"] or 0) <= max_false_per_h, m["f1"], float(round(thr, 2))))
+    for thr in np.r_[np.arange(0.2, 0.96, 0.05), 0.97, 0.98, 0.99]:
+        m = ew_metrics(d, y, p, thr, onsets, horizon, persist=persist)
+        w, n = map(int, m["onsets_warned"].split("/"))
+        # within budget first; then most onsets warned, then window-level F1
+        scored.append(((m["false_alarms_per_h"] or 0) <= max_false_per_h, w / max(n, 1), m["f1"],
+                       float(round(thr, 3))))
     within = [s for s in scored if s[0]]
-    return max(within or scored, key=lambda s: s[1])[2]  # best F1 in budget, else best F1 overall
+    if within:
+        return max(within, key=lambda s: (s[1], s[2]))[3]
+    return max(scored, key=lambda s: s[2])[3]  # nothing in budget: best F1
 
 
 def degradation_onsets(tl: pd.DataFrame, quiet: int = 60) -> pd.DataFrame:
@@ -164,8 +217,26 @@ def degradation_onsets(tl: pd.DataFrame, quiet: int = 60) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def ew_metrics(d, y, score, thr, onsets, horizon) -> dict:
-    alarm = score >= thr
+def persist_alarm(d: pd.DataFrame, alarm: np.ndarray, k: int) -> np.ndarray:
+    """Alarm only where it has held for k consecutive windows of the same run (no gaps)."""
+    if k <= 1:
+        return alarm
+    order = np.lexsort((d.t.to_numpy(), d.run_id.astype(str).to_numpy()))
+    a, t, r = alarm[order], d.t.to_numpy()[order], d.run_id.astype(str).to_numpy()[order]
+    step = float(np.median(np.diff(t))) if len(t) > 1 else 5.0
+    step = step if step > 0 else 5.0
+    held = a.copy()
+    for j in range(1, k):
+        prev = np.zeros(len(a), dtype=bool)
+        prev[j:] = a[:-j] & (r[j:] == r[:-j]) & np.isclose(t[j:] - t[:-j], j * step)
+        held &= prev
+    out = np.empty_like(held)
+    out[order] = held
+    return out
+
+
+def ew_metrics(d, y, score, thr, onsets, horizon, persist: int = 1) -> dict:
+    alarm = persist_alarm(d, np.asarray(score) >= thr, persist)
     out = {
         "pr_auc": float(average_precision_score(y, score)),
         "roc_auc": float(roc_auc_score(y, score)) if 0 < y.sum() < len(y) else None,
@@ -197,6 +268,8 @@ def ew_metrics(d, y, score, thr, onsets, horizon) -> dict:
     edges = d.alarm & ~d.groupby("run_id").alarm.shift(fill_value=False)
     healthy_h = (d.y == 0).sum() * (d.t.diff().median() or 5) / 3600
     out["false_alarms_per_h"] = float((edges & (d.y == 0)).sum() / healthy_h) if healthy_h else None
+    # Episodes alone flatter an alarm that stays on: also report the share of healthy time in alarm.
+    out["alarm_time_share"] = float(d.alarm[d.y == 0].mean()) if (d.y == 0).any() else None
     return out
 
 
@@ -470,6 +543,19 @@ def write_report(res: dict, path: Path) -> None:
                     cells.append("-" if b is None else f"{b['warned']} ({_f(b['median_lead_s'], 0)})")
                 L.append(f"| {c} | " + " | ".join(cells) + " |")
             L.append("")
+        dep = ew.get("deployed_rule")
+        if dep:
+            L += [f"**Deployed alarm rule** (as in the live agent): alarm only after {dep['persist']} consecutive "
+                  "high-risk windows; model thresholds tuned to warn as many onsets as possible within "
+                  "2 false alarms/h (tuned on the same out-of-fold scores, so slightly optimistic).", "",
+                  "| model @ threshold | onsets warned | median lead (s) | false alarms/h | healthy time in alarm "
+                  "| precision | recall |",
+                  "|---|---|---|---|---|---|---|"]
+            for name, r in dep["rows"].items():
+                L.append(f"| {name} | {r['onsets_warned']} | {_f(r['median_lead_s'], 0)} | "
+                         f"{_f(r['false_alarms_per_h'], 1)} | {r['alarm_time_share']:.1%} | "
+                         f"{r['precision']:.3f} | {r['recall']:.3f} |")
+            L += ["", f"![tradeoff](figures/ew_tradeoff_h{res['horizon']}.png)", ""]
         cal = ew.get("calibration")
         if cal:
             L += [f"Calibration of XGBoost [M+P+E] risk scores: Brier {cal['brier']:.3f}, "
@@ -544,7 +630,8 @@ def export_live_meta(res: dict, data_dir: Path, modeldir: Path) -> None:
     """Settings the live agent must use so it behaves as evaluated here."""
     ew, rc = res["early_warning"], res["root_cause"]
     meta = {"generated": time.strftime("%Y-%m-%d %H:%M"), "horizon": res["horizon"],
-            "warn_risk": ew.get("warn_threshold", 0.5), "abstain_conf": ABSTAIN_CONF}
+            "warn_risk": ew.get("warn_threshold", 0.5), "alarm_persist": ALARM_PERSIST,
+            "abstain_conf": ABSTAIN_CONF}
     if rc.get("conformal"):
         meta["conformal_qhat"] = rc["conformal"]["qhat"]
         meta["conformal_method"] = rc["conformal"].get("method", "lac")

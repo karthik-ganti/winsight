@@ -23,8 +23,8 @@ from sklearn.preprocessing import LabelEncoder
 from torch import nn
 
 from . import dataset as ds
-from .train_baselines import (RCA_MIN_PROGRESS, SEED, degradation_onsets, ew_metrics, n_splits_for,
-                              tune_threshold)
+from .train_baselines import (ALARM_PERSIST, RCA_MIN_PROGRESS, SEED, degradation_onsets, ew_metrics,
+                              n_splits_for, tune_threshold)
 
 warnings.filterwarnings("ignore")
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -183,10 +183,12 @@ def run(win, tl, window, epochs, fusion_sets, archs):
             r["train_s"] = round(time.time() - t0, 1)
             r["n"] = int(ok.sum())
             res["early_warning"][f"{arch}[{fs}]"] = r
-            if fs == "M+P+E":  # same false-alarm-budget tuning as the XGBoost baseline
+            if fs == "M+P+E":  # same deployed alarm rule and budget tuning as the baselines
                 dd = d[ok].reset_index(drop=True)
-                thr = tune_threshold(dd, y[ok], p, onsets, 60)
-                res["early_warning"][f"{arch}[{fs}] @ tuned {thr:.2f}"] = ew_metrics(dd, y[ok], p, thr, onsets, 60)
+                thr = tune_threshold(dd, y[ok], p, onsets, 60, persist=ALARM_PERSIST)
+                r_dep = ew_metrics(dd, y[ok], p, thr, onsets, 60, persist=ALARM_PERSIST)
+                tag = " (budget not reachable)" if (r_dep["false_alarms_per_h"] or 0) > 2.0 else ""
+                res.setdefault("deployed_rule", {})[f"{arch}[{fs}] @ {thr:.2f}{tag}"] = r_dep
             print(f"  early warning {arch}[{fs}]: PR-AUC {r['pr_auc']:.3f}  lead {r['median_lead_s']}  "
                   f"FA/h {r['false_alarms_per_h']:.1f}  ({r['train_s']} s)")
 
@@ -229,6 +231,19 @@ def write_report(res: dict, baselines: dict | None, path: Path) -> None:
         L.append(f"| {name} | {r['pr_auc']:.3f} | {r['roc_auc'] or 0:.3f} | {r['f1']:.3f} | {r['onsets_warned']} | "
                  f"{'-' if r['median_lead_s'] is None else round(r['median_lead_s'])} | "
                  f"{r['false_alarms_per_h']:.1f} | {r.get('train_s', '-')} |")
+    dep = dict(res.get("deployed_rule", {}))
+    if baselines and baselines.get("early_warning", {}).get("deployed_rule"):
+        dep.update({f"{k} (baseline)": v for k, v in baselines["early_warning"]["deployed_rule"]["rows"].items()})
+    if dep:
+        L += ["", f"**Deployed alarm rule** ({ALARM_PERSIST} consecutive high-risk windows, threshold tuned for "
+              "<= 2 false alarms/h):", "",
+              "| model @ threshold | onsets warned | median lead (s) | false alarms/h | healthy time in alarm |",
+              "|---|---|---|---|---|"]
+        for name, r in dep.items():
+            share = r.get("alarm_time_share")
+            L.append(f"| {name} | {r['onsets_warned']} | "
+                     f"{'-' if r['median_lead_s'] is None else round(r['median_lead_s'])} | "
+                     f"{r['false_alarms_per_h']:.1f} | {'-' if share is None else f'{share:.1%}'} |")
     L += ["", "## Root cause", "", "| model [signals] | macro-F1 | accuracy |", "|---|---|---|"]
     rows = dict(res["root_cause"])
     if baselines and "models" in baselines.get("root_cause", {}):

@@ -255,7 +255,7 @@ class Engine:
         """Advance the incident state machine. Returns (incident, changed)."""
         now = a["ts"]
         self._high_streak = self._high_streak + 1 if a["risk"] >= self.warn_risk else 0
-        active = a["slow"] or a["exhausted"] or self._high_streak >= 2
+        active = a["slow"] or a["exhausted"] or self._high_streak >= int(self.meta.get("alarm_persist", 2))
         if active:
             self._healthy_since = None
             kind = ("exhaustion" if a["exhausted"] else "slowdown" if a["slow"] else "predicted")
