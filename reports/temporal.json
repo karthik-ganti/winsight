@@ -37,15 +37,16 @@
       },
       "median_lead_s": 48.0,
       "false_alarms_per_h": 6.9385925593904085,
-      "train_s": 26.8,
+      "alarm_time_share": 0.07238906320035858,
+      "train_s": 21.3,
       "n": 4974
     },
     "tcn[M]": {
-      "pr_auc": 0.4513451020040092,
-      "roc_auc": 0.7891176532384581,
-      "f1": 0.497164461247637,
-      "precision": 0.4816849816849817,
-      "recall": 0.513671875,
+      "pr_auc": 0.4508571205420687,
+      "roc_auc": 0.7900018559502465,
+      "f1": 0.5032987747408105,
+      "precision": 0.48633879781420764,
+      "recall": 0.521484375,
       "onsets_warned": "29/40",
       "by_cause": {
         "None": {
@@ -73,9 +74,10 @@
           "median_lead_s": 31.5
         }
       },
-      "median_lead_s": 39.0,
+      "median_lead_s": 47.0,
       "false_alarms_per_h": 8.71358135365307,
-      "train_s": 38.6,
+      "alarm_time_share": 0.0632003585835948,
+      "train_s": 53.9,
       "n": 4974
     },
     "lstm[M+P]": {
@@ -113,15 +115,16 @@
       },
       "median_lead_s": 48.0,
       "false_alarms_per_h": 5.970416853428956,
-      "train_s": 22.0,
+      "alarm_time_share": 0.06275212909009413,
+      "train_s": 29.1,
       "n": 4974
     },
     "tcn[M+P]": {
-      "pr_auc": 0.44017767832306076,
-      "roc_auc": 0.7626412535718288,
-      "f1": 0.5371655104063429,
-      "precision": 0.545271629778672,
-      "recall": 0.529296875,
+      "pr_auc": 0.4390806426940711,
+      "roc_auc": 0.7617962271683102,
+      "f1": 0.5370187561697927,
+      "precision": 0.5429141716566867,
+      "recall": 0.53125,
       "onsets_warned": "28/40",
       "by_cause": {
         "None": {
@@ -138,7 +141,7 @@
         },
         "memory_leak": {
           "warned": "6/7",
-          "median_lead_s": 51.0
+          "median_lead_s": 54.0
         },
         "normal_heavy": {
           "warned": "5/8",
@@ -149,9 +152,10 @@
           "median_lead_s": 22.0
         }
       },
-      "median_lead_s": 50.0,
+      "median_lead_s": 51.5,
       "false_alarms_per_h": 5.4863290004482295,
-      "train_s": 37.1,
+      "alarm_time_share": 0.051322277005826984,
+      "train_s": 43.1,
       "n": 4974
     },
     "lstm[M+P+E]": {
@@ -189,51 +193,16 @@
       },
       "median_lead_s": 51.0,
       "false_alarms_per_h": 7.09995517705065,
-      "train_s": 23.6,
+      "alarm_time_share": 0.05647691618108472,
+      "train_s": 21.3,
       "n": 4974
-    },
-    "lstm[M+P+E] @ tuned 0.50": {
-      "pr_auc": 0.4914813634059417,
-      "roc_auc": 0.8694325869845361,
-      "f1": 0.5652582159624413,
-      "precision": 0.5443037974683544,
-      "recall": 0.587890625,
-      "onsets_warned": "29/40",
-      "by_cause": {
-        "None": {
-          "warned": "0/5",
-          "median_lead_s": null
-        },
-        "cpu_runaway": {
-          "warned": "6/8",
-          "median_lead_s": 27.0
-        },
-        "disk_bottleneck": {
-          "warned": "8/9",
-          "median_lead_s": 50.0
-        },
-        "memory_leak": {
-          "warned": "6/7",
-          "median_lead_s": 49.0
-        },
-        "normal_heavy": {
-          "warned": "6/8",
-          "median_lead_s": 56.0
-        },
-        "suspicious": {
-          "warned": "3/3",
-          "median_lead_s": 42.0
-        }
-      },
-      "median_lead_s": 51.0,
-      "false_alarms_per_h": 7.09995517705065
     },
     "tcn[M+P+E]": {
-      "pr_auc": 0.473223791609248,
-      "roc_auc": 0.7804378029050876,
-      "f1": 0.5364891518737672,
-      "precision": 0.5418326693227091,
-      "recall": 0.53125,
+      "pr_auc": 0.4738457995058343,
+      "roc_auc": 0.7800740541657328,
+      "f1": 0.5386875612144956,
+      "precision": 0.5402750491159135,
+      "recall": 0.537109375,
       "onsets_warned": "27/40",
       "by_cause": {
         "None": {
@@ -242,45 +211,7 @@
         },
         "cpu_runaway": {
           "warned": "6/8",
-          "median_lead_s": 32.5
-        },
-        "disk_bottleneck": {
-          "warned": "8/9",
-          "median_lead_s": 52.5
-        },
-        "memory_leak": {
-          "warned": "6/7",
-          "median_lead_s": 56.5
-        },
-        "normal_heavy": {
-          "warned": "5/8",
-          "median_lead_s": 56.0
-        },
-        "suspicious": {
-          "warned": "2/3",
-          "median_lead_s": 41.5
-        }
-      },
-      "median_lead_s": 54.0,
-      "false_alarms_per_h": 7.422680412371134,
-      "train_s": 44.1,
-      "n": 4974
-    },
-    "tcn[M+P+E] @ tuned 0.35": {
-      "pr_auc": 0.473223791609248,
-      "roc_auc": 0.7804378029050876,
-      "f1": 0.5456292026897214,
-      "precision": 0.5368620037807184,
-      "recall": 0.5546875,
-      "onsets_warned": "27/40",
-      "by_cause": {
-        "None": {
-          "warned": "0/5",
-          "median_lead_s": null
-        },
-        "cpu_runaway": {
-          "warned": "6/8",
-          "median_lead_s": 44.5
+          "median_lead_s": 40.0
         },
         "disk_bottleneck": {
           "warned": "8/9",
@@ -300,39 +231,118 @@
         }
       },
       "median_lead_s": 56.0,
-      "false_alarms_per_h": 8.55221873599283
+      "false_alarms_per_h": 7.422680412371134,
+      "alarm_time_share": 0.05244285073957866,
+      "train_s": 38.8,
+      "n": 4974
     }
   },
   "root_cause": {
     "lstm[M]": {
       "macro_f1": 0.8353991192619528,
       "accuracy": 0.8687534321801208,
-      "train_s": 15.8
+      "train_s": 19.3
     },
     "tcn[M]": {
       "macro_f1": 0.8532163591221749,
       "accuracy": 0.8800109829763866,
-      "train_s": 41.1
+      "train_s": 33.7
     },
     "lstm[M+P]": {
       "macro_f1": 0.9613422731674612,
       "accuracy": 0.9643053267435475,
-      "train_s": 22.4
+      "train_s": 18.2
     },
     "tcn[M+P]": {
       "macro_f1": 0.9441625773674867,
       "accuracy": 0.9456342668863262,
-      "train_s": 42.0
+      "train_s": 33.1
     },
     "lstm[M+P+E]": {
       "macro_f1": 0.9860333089588722,
       "accuracy": 0.9879187259747392,
-      "train_s": 22.9
+      "train_s": 17.0
     },
     "tcn[M+P+E]": {
       "macro_f1": 0.9719259006847312,
       "accuracy": 0.9772103239978034,
-      "train_s": 42.7
+      "train_s": 33.2
+    }
+  },
+  "deployed_rule": {
+    "lstm[M+P+E] @ 0.50 (budget not reachable)": {
+      "pr_auc": 0.4914813634059417,
+      "roc_auc": 0.8694325869845361,
+      "f1": 0.5409836065573771,
+      "precision": 0.5689655172413793,
+      "recall": 0.515625,
+      "onsets_warned": "27/40",
+      "by_cause": {
+        "None": {
+          "warned": "0/5",
+          "median_lead_s": null
+        },
+        "cpu_runaway": {
+          "warned": "5/8",
+          "median_lead_s": 25.0
+        },
+        "disk_bottleneck": {
+          "warned": "8/9",
+          "median_lead_s": 45.0
+        },
+        "memory_leak": {
+          "warned": "6/7",
+          "median_lead_s": 44.0
+        },
+        "normal_heavy": {
+          "warned": "6/8",
+          "median_lead_s": 56.0
+        },
+        "suspicious": {
+          "warned": "2/3",
+          "median_lead_s": 46.5
+        }
+      },
+      "median_lead_s": 46.0,
+      "false_alarms_per_h": 5.002241147467504,
+      "alarm_time_share": 0.04482294935006723
+    },
+    "tcn[M+P+E] @ 0.30 (budget not reachable)": {
+      "pr_auc": 0.4738457995058343,
+      "roc_auc": 0.7800740541657328,
+      "f1": 0.5215562565720294,
+      "precision": 0.5649202733485194,
+      "recall": 0.484375,
+      "onsets_warned": "27/40",
+      "by_cause": {
+        "None": {
+          "warned": "0/5",
+          "median_lead_s": null
+        },
+        "cpu_runaway": {
+          "warned": "6/8",
+          "median_lead_s": 27.0
+        },
+        "disk_bottleneck": {
+          "warned": "8/9",
+          "median_lead_s": 46.0
+        },
+        "memory_leak": {
+          "warned": "6/7",
+          "median_lead_s": 54.0
+        },
+        "normal_heavy": {
+          "warned": "5/8",
+          "median_lead_s": 56.0
+        },
+        "suspicious": {
+          "warned": "2/3",
+          "median_lead_s": 39.0
+        }
+      },
+      "median_lead_s": 49.0,
+      "false_alarms_per_h": 4.518153294486777,
+      "alarm_time_share": 0.04280591662931421
     }
   },
   "classes": [

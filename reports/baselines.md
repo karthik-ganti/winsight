@@ -1,6 +1,6 @@
 # Baseline results
 
-Generated 2026-12-12 04:32. Out-of-fold, folds grouped by session.
+Generated 2026-12-12 10:51. Out-of-fold, folds grouped by session.
 
 Dataset: 5805 windows, 60 sessions, machines: ['karthik']
 
@@ -16,18 +16,27 @@ Dataset: 5805 windows, 60 sessions, machines: ['karthik']
 | logreg[M+P+E] | 0.527 | 0.836 | 0.541 | 0.464 | 0.648 | 33/40 | 54 | 12.3 |
 | random_forest[M+P+E] | 0.523 | 0.895 | 0.435 | 0.638 | 0.330 | 21/40 | 41 | 3.4 |
 | xgboost[M+P+E] | 0.456 | 0.853 | 0.415 | 0.519 | 0.346 | 25/40 | 48 | 6.1 |
-| xgboost[M+P+E] @ tuned 0.85 | 0.456 | 0.853 | 0.292 | 0.683 | 0.186 | 11/40 | 34 | 1.3 |
 
 **Onsets warned by root cause** (warned/total, median lead in s):
 
-| cause | threshold_90pct | logreg[M+P+E] | xgboost[M+P+E] | xgboost[M+P+E] @ tuned 0.85 |
-|---|---|---|---|---|
-| None | 1/5 (21) | 0/5 (-) | 1/5 (57) | 0/5 (-) |
-| cpu_runaway | 6/8 (12) | 7/8 (33) | 4/8 (22) | 3/8 (18) |
-| disk_bottleneck | 9/9 (38) | 9/9 (54) | 9/9 (48) | 5/9 (34) |
-| memory_leak | 5/7 (26) | 7/7 (56) | 5/7 (42) | 2/7 (47) |
-| normal_heavy | 0/8 (-) | 7/8 (56) | 5/8 (56) | 1/8 (51) |
-| suspicious | 0/3 (-) | 3/3 (32) | 1/3 (27) | 0/3 (-) |
+| cause | threshold_90pct | logreg[M+P+E] | xgboost[M+P+E] |
+|---|---|---|---|
+| None | 1/5 (21) | 0/5 (-) | 1/5 (57) |
+| cpu_runaway | 6/8 (12) | 7/8 (33) | 4/8 (22) |
+| disk_bottleneck | 9/9 (38) | 9/9 (54) | 9/9 (48) |
+| memory_leak | 5/7 (26) | 7/7 (56) | 5/7 (42) |
+| normal_heavy | 0/8 (-) | 7/8 (56) | 5/8 (56) |
+| suspicious | 0/3 (-) | 3/3 (32) | 1/3 (27) |
+
+**Deployed alarm rule** (as in the live agent): alarm only after 2 consecutive high-risk windows; model thresholds tuned to warn as many onsets as possible within 2 false alarms/h (tuned on the same out-of-fold scores, so slightly optimistic).
+
+| model @ threshold | onsets warned | median lead (s) | false alarms/h | healthy time in alarm | precision | recall |
+|---|---|---|---|---|---|---|
+| logreg[M+P+E] @ 0.40 (budget not reachable) | 32/40 | 50 | 9.8 | 7.5% | 0.471 | 0.580 |
+| xgboost[M+P+E] @ 0.80 | 11/40 | 32 | 1.6 | 0.9% | 0.647 | 0.150 |
+| threshold_90pct @ 0.90 | 17/40 | 21 | 1.6 | 1.8% | 0.554 | 0.199 |
+
+![tradeoff](figures/ew_tradeoff_h60.png)
 
 Calibration of XGBoost [M+P+E] risk scores: Brier 0.080, ECE 0.064.
 
@@ -37,13 +46,10 @@ Calibration of XGBoost [M+P+E] risk scores: Brier 0.080, ECE 0.064.
 |---|---|---|---|---|---|---|
 | 30 | threshold_90pct | 0.370 | 5.8% | 21/40 | 20 | 4.3 |
 | 30 | xgboost[M+P+E] | 0.449 | 5.8% | 18/40 | 24 | 1.8 |
-| 30 | xgboost[M+P+E] @ tuned 0.45 | 0.449 | 5.8% | 18/40 | 24 | 1.8 |
 | 60 | threshold_90pct | 0.406 | 10.3% | 21/40 | 21 | 3.1 |
 | 60 | xgboost[M+P+E] | 0.456 | 10.3% | 25/40 | 48 | 6.1 |
-| 60 | xgboost[M+P+E] @ tuned 0.85 | 0.456 | 10.3% | 11/40 | 34 | 1.3 |
 | 120 | threshold_90pct | 0.417 | 18.3% | 21/40 | 26 | 2.7 |
 | 120 | xgboost[M+P+E] | 0.553 | 18.3% | 31/40 | 90 | 8.1 |
-| 120 | xgboost[M+P+E] @ tuned 0.90 | 0.553 | 18.3% | 18/40 | 44 | 1.6 |
 
 ## Root-cause classification
 

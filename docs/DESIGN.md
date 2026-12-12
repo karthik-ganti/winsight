@@ -86,8 +86,19 @@ session-grouped folds.
 * **Early warning is the hard part.** PR-AUC at H = 60 s: threshold rule 0.406, XGBoost 0.456,
   TCN 0.473, LSTM 0.491, logistic regression 0.527. Gradual faults are predictable (logistic
   regression warns 9/9 disk and 7/7 memory onsets, median lead about 55 s, but at 12 false
-  alarms/h); abrupt CPU saturation much less so. With the false-alarm budget of 2/h, XGBoost warns only 11/40 onsets.
-  Longer horizons are easier (PR-AUC 0.553 at 120 s).
+  alarms/h); abrupt CPU saturation much less so. Longer horizons are easier (PR-AUC 0.553 at 120 s).
+* **With the deployed alarm rule the static rule is not beaten.** Evaluated exactly as the agent
+  alarms (2 consecutive high-risk windows) and tuned for <= 2 false alarms/h: static 90% rule
+  17/40 onsets warned (21 s lead, 1.8% of healthy time in alarm), XGBoost 11/40 (32 s, 0.9%);
+  logistic regression, LSTM and TCN cannot reach the budget at all (best about 4.5-10 false
+  alarms/h). 16 further variants (feature subsets, regularisation, score smoothing, rule as a
+  feature) stayed within ±3 onsets of these numbers, which is noise at 40 onsets.
+* **Early warning does not transfer, root cause does.** Training on the earlier agent runs and
+  testing on the overnight run (`python -m ml.cross_machine --split-by run`): root-cause
+  macro-F1 0.94-0.99, but early warning warns only 1-5 of 15-25 onsets versus 6-11 for the
+  static rule. The early-warning models fit session-specific patterns. Proposed direction:
+  hybrid early warning (resource-saturation rule for abrupt faults + trend extrapolation such as
+  time-to-commit-exhaustion for gradual ones), with ML used for root cause and explanation.
 * **Crashes and handle leaks never caused a slowdown** (0% degraded seconds), confirming that
   they belong to root-cause analysis, not early warning.
 * **Data-quality note.** A system service (svchost) doing steady 21 MB/s bursts all night drops
