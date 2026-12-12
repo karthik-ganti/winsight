@@ -12,6 +12,8 @@ router = APIRouter(prefix="/api", tags=["users"])
 
 @router.post("/auth/register", response_model=TokenOut, status_code=201)
 def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
+    if not request.app.state.settings.open_registration and db.scalars(select(User.id)).first() is not None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Registration is closed on this server")
     if db.scalars(select(User).where(User.email == body.email)).first():
         raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
     user = User(email=body.email, name=body.name, password_hash=hash_password(body.password))

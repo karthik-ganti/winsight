@@ -245,3 +245,14 @@ def test_send_push_encrypts_and_signs(tmp_path, monkeypatch):
     monkeypatch.setattr(requests, "post", gone_post)
     ok, detail, gone = send_push(key_path, "mailto:admin@example.com", info, {"title": "t"})
     assert not ok and gone
+
+
+def test_closed_registration_allows_only_first_account(tmp_path):
+    settings = Settings(data_dir=tmp_path)
+    settings.open_registration = False
+    client = TestClient(create_app(settings))
+    register(client)
+    r = client.post("/api/auth/register", json={"email": "other@example.com", "password": "pw-12345678", "name": "X"})
+    assert r.status_code == 403
+    assert client.post("/api/auth/login", json={"email": "karthik@example.com",
+                                                "password": "correct-horse"}).status_code == 200

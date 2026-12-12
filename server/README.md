@@ -27,6 +27,7 @@ python -m agent            # now also sends heartbeats / incidents and accepts c
 | `WINSIGHT_DATA_DIR` | `server_data` | SQLite database, secret key, command-signing key |
 | `WINSIGHT_DATABASE_URL` | `sqlite:///<data_dir>/winsight.db` | any SQLAlchemy URL (e.g. PostgreSQL) |
 | `WINSIGHT_SECRET_KEY` | random, persisted in data dir | JWT signing key for dashboard sessions |
+| `WINSIGHT_OPEN_REGISTRATION` | `1` | set `0` on a public server: only the first account can register |
 | `WINSIGHT_TOKEN_HOURS` | `12` | dashboard login lifetime |
 | `WINSIGHT_PUBLIC_URL` | `http://localhost:8000` | link placed in alert messages |
 | `WINSIGHT_ALERT_COOLDOWN_S` | `600` | minimum gap between alerts for the same device and cause |

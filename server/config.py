@@ -16,6 +16,8 @@ class Settings:
     secret_key: str = field(default_factory=lambda: _env("WINSIGHT_SECRET_KEY", ""))
     token_hours: int = field(default_factory=lambda: int(_env("WINSIGHT_TOKEN_HOURS", "12")))
     public_url: str = field(default_factory=lambda: _env("WINSIGHT_PUBLIC_URL", "http://localhost:8000"))
+    # "0" = only the first account may register (use when the server is public)
+    open_registration: bool = field(default_factory=lambda: _env("WINSIGHT_OPEN_REGISTRATION", "1") != "0")
     # Alerts
     telegram_bot_token: str = field(default_factory=lambda: _env("TELEGRAM_BOT_TOKEN"))
     smtp_host: str = field(default_factory=lambda: _env("SMTP_HOST"))
