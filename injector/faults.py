@@ -376,6 +376,141 @@ def suspicious_sim(ctx: Ctx) -> None:
             pass
 
 
+# ------------------------------------------------------------- browser ------
+# A local page whose Web Workers run hashing loops: the CPU pattern of in-browser cryptojacking,
+# without any mining or network traffic. The page and worker are served by a tiny HTTP server
+# bound to 127.0.0.1 inside this process. The browser runs as a separate instance with its own
+# temporary profile, so cleanup can end exactly its process tree (never the user's own browser).
+BROWSER_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>%(title)s</title></head>
+<body style="font-family:sans-serif"><h3>%(title)s</h3><p id="s">starting...</p><script>
+const q = new URLSearchParams(location.hash.slice(1));
+const maxW = +q.get("w"), ramp = +q.get("ramp") * 1000, end = Date.now() + (+q.get("secs")) * 1000;
+const duty = +q.get("duty"), t0 = Date.now(), ws = [];
+function tick() {
+  const now = Date.now();
+  if (now >= end) { ws.forEach((w) => w.terminate()); ws.length = 0; s.textContent = "finished"; return; }
+  const want = Math.max(1, Math.ceil(maxW * Math.min(1, (now - t0) / Math.max(ramp, 1))));
+  while (ws.length < want) { const w = new Worker("worker.js"); w.postMessage(duty); ws.push(w); }
+  s.textContent = ws.length + " workers";
+  setTimeout(tick, 1000);
+}
+tick();
+</script></body></html>"""
+BROWSER_WORKER = """onmessage = (e) => {
+  const duty = e.data; let h = 2166136261 >>> 0;
+  function slice() {
+    const stop = performance.now() + 100 * duty;
+    while (performance.now() < stop) for (let i = 0; i < 5000; i++) h = Math.imul(h ^ i, 16777619) >>> 0;
+    setTimeout(slice, 100 * (1 - duty));
+  }
+  slice();
+};"""
+
+
+def _find_browser() -> str | None:
+    """Edge (present on every Windows 11 PC), else Chrome."""
+    roots = [os.environ.get(k) for k in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")]
+    for rel in (r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"):
+        for root in filter(None, roots):
+            path = os.path.join(root, rel)
+            if os.path.exists(path):
+                return path
+    return None
+
+
+def _browser_load(ctx: Ctx, title: str, workers: int, duty: float, background: bool) -> None:
+    import http.server
+    import socketserver
+    exe = _find_browser()
+    if exe is None:
+        raise RuntimeError("no Edge or Chrome found")
+    files = {"/": BROWSER_PAGE % {"title": title}, "/worker.js": BROWSER_WORKER}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            body = files.get(self.path.split("?")[0])
+            if body is None:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript" if self.path.endswith(".js") else "text/html")
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def log_message(self, *a):
+            pass
+
+    srv = socketserver.TCPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    profile = os.path.join(WORK_DIR, f"browser_{os.urandom(4).hex()}")
+    os.makedirs(profile, exist_ok=True)
+    url = (f"http://127.0.0.1:{port}/#w={workers}&duty={duty:.2f}&ramp={ctx.ramp:.0f}"
+           f"&secs={ctx.ramp + ctx.hold:.0f}")
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 7 if background else 1  # SW_SHOWMINNOACTIVE (minimised, no focus) / SW_SHOWNORMAL
+    proc = subprocess.Popen([exe, f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
+                             "--disable-extensions", "--disable-sync", "--new-window", url], startupinfo=si)
+    ctx.report(pid=proc.pid, role="browser")
+    try:
+        while not ctx.done():
+            ctx.sleep(0.5)
+    finally:
+        _kill_browser_instance(proc.pid, profile)
+        srv.shutdown()
+        srv.server_close()
+        for _ in range(10):
+            shutil.rmtree(profile, ignore_errors=True)
+            if not os.path.exists(profile):
+                break
+            time.sleep(1)
+
+
+def _kill_browser_instance(pid: int, profile: str, passes: int = 5) -> None:
+    """End every process of our browser instance: the launched tree plus anything whose command
+    line names our temporary profile (crash reporters and late helpers), until none is left."""
+    for _ in range(passes):
+        tree = []
+        try:
+            root = psutil.Process(pid)
+            tree = root.children(recursive=True) + [root]
+        except psutil.Error:
+            pass
+        for p in psutil.process_iter(["cmdline"]):
+            try:
+                if any(profile in a for a in (p.info["cmdline"] or [])) and p not in tree:
+                    tree.append(p)
+            except psutil.Error:
+                pass
+        if not tree:
+            return
+        for p in tree:
+            try:
+                p.kill()
+            except psutil.Error:
+                pass
+        psutil.wait_procs(tree, timeout=5)
+
+
+@fault("browser_miner_sim", "suspicious",
+       "Harmless cryptojacking-like simulation: a local page in a minimised browser window runs "
+       "hashing loops in Web Workers while the user is in another app. No mining, localhost only.")
+def browser_miner_sim(ctx: Ctx) -> None:
+    n = os.cpu_count() or 1
+    _browser_load(ctx, "Background page", max(1, round((0.3 + 0.4 * ctx.intensity) * n)),
+                  0.6 + 0.3 * ctx.intensity, background=True)
+
+
+@fault("browser_heavy", "normal_heavy",
+       "Legitimate heavy web app: the same kind of Web Worker load as browser_miner_sim, but in the "
+       "foreground browser window the user is looking at. Expected to be slow but NOT a fault.")
+def browser_heavy(ctx: Ctx) -> None:
+    n = os.cpu_count() or 1
+    _browser_load(ctx, "Photo editor (simulated)", max(1, round((0.4 + 0.5 * ctx.intensity) * n)),
+                  0.9, background=False)
+
+
 # ----------------------------------------------------------------- none -----
 @fault("none", "normal",
        "No fault: a labeled normal-operation session (negative examples).")

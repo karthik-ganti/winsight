@@ -7,6 +7,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent.browser import role_label
+
 if TYPE_CHECKING:  # the ML engine is optional (pandas, xgboost); never import it just for typing
     from .live import Engine
 
@@ -92,9 +94,11 @@ def pick_top(rows: list[dict], n: int = 6) -> list[dict]:
         if r.get("pid") in seen:
             continue
         seen.add(r.get("pid"))
+        label = role_label(r.get("name"), r.get("role"))
         chosen.append({"pid": int(r["pid"]), "name": str(r.get("name") or "?"),
                        "create_time": r.get("create_time"), "cpu_pct": r.get("cpu_pct"),
-                       "private_mb": r.get("private_mb"), "handles": r.get("num_handles")})
+                       "private_mb": r.get("private_mb"), "handles": r.get("num_handles"),
+                       **({"role": r.get("role"), "role_label": label} if label else {})})
     return sorted(chosen, key=lambda r: -(r.get("cpu_pct") or 0))
 
 

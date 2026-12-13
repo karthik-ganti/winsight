@@ -18,6 +18,7 @@ from pathlib import Path
 
 import psutil
 
+from agent.browser import browser_family, browser_role, role_label
 from protocol import ALLOWED_ACTIONS, load_public_key, verify_command
 
 log = logging.getLogger("agent.actions")
@@ -139,8 +140,12 @@ class ActionExecutor:
             key = str(p.pid)
             if action == "suspend":
                 try:
-                    self.suspended[key] = {"pid": p.pid, "name": p.name(), "create_time": p.create_time(),
-                                           "since": time.time()}
+                    rec = {"pid": p.pid, "name": p.name(), "create_time": p.create_time(), "since": time.time()}
+                    if browser_family(rec["name"]):  # e.g. "Chrome tab" in the paused list
+                        role = browser_role(rec["name"], " ".join(p.cmdline()))
+                        if role_label(rec["name"], role):
+                            rec.update(role=role, role_label=role_label(rec["name"], role))
+                    self.suspended[key] = rec
                 except psutil.Error:
                     pass
             elif action in ("resume", "terminate"):
@@ -160,7 +165,8 @@ class ActionExecutor:
         if len(alive) != len(self.suspended):
             self.suspended = alive
             self._save_suspended()
-        return [{"pid": r["pid"], "name": r["name"], "create_time": r["create_time"]} for r in alive.values()]
+        return [{k: r[k] for k in ("pid", "name", "create_time", "role", "role_label") if k in r}
+                for r in alive.values()]
 
     def _save_suspended(self) -> None:
         try:

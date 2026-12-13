@@ -20,6 +20,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
+from agent.browser import role_label
 from ml import dataset as ds
 
 log = logging.getLogger("agent.live")
@@ -36,7 +37,12 @@ FEATURE_NAMES = {
     "top1_cpu": "busiest process CPU", "top1_share": "CPU concentration in one process",
     "n_busy": "number of busy processes", "top_private_mb": "largest process memory",
     "top_io_bps": "busiest process I/O", "fg_is_top_cpu": "busiest process is in the foreground",
-    "top_cpu_age_log": "age of busiest process", "max_private_growth": "fastest process memory growth",
+    "top_cpu_age_log": "age of busiest process",
+    "browser_cpu_pct": "browser CPU use", "top_is_browser_tab": "busiest process is a browser tab",
+    "top_cpu_fg_app": "busiest process belongs to the app in front",
+    "commit_ram_pct": "committed memory (% of RAM)", "avail_ram_pct": "free memory (% of RAM)",
+    "top_private_ram_pct": "largest process memory (% of RAM)",
+    "total_private_ram_pct": "all processes' memory (% of RAM)", "max_private_growth": "fastest process memory growth",
     "max_handle_growth": "fastest process handle growth", "max_thread_growth": "fastest process thread growth",
     "max_cpu_mean": "highest average process CPU", "starts": "process starts", "exits": "process exits",
     "starts_from_temp": "programs started from temp folders",
@@ -68,6 +74,11 @@ RECOMMENDATIONS = {
                    "If you did not start it, suspend it, check its file location and signature, and run "
                    "a Microsoft Defender scan."],
     "normal": ["No specific cause identified; keep monitoring."],
+    # cause "suspicious" whose busiest process is a browser tab (cryptojacking-like page)
+    "suspicious_tab": ["A {label} keeps using the CPU while you are working in another window, "
+                       "the pattern of in-browser crypto-mining or a runaway script.",
+                       "Ending this tab process closes only the tab(s) it hosts; the browser then shows "
+                       "'page crashed' on exactly those tabs. Close that site and check your extensions."],
 }
 KIND_BY_CAUSE = {"memory_leak": "exhaustion", "suspicious": "suspicious", "app_crash": "failure",
                  "resource_leak": "failure"}
@@ -302,9 +313,12 @@ class Engine:
                     inc["explanation"] = self.explain(a)
                 except Exception:
                     log.exception("SHAP explanation failed")
-                proc = (a["evidence"].get("top_process") or {}).get("name", "a process")
-                inc["recommendations"] = [r.format(proc=proc) for r in
-                                          RECOMMENDATIONS.get(a["cause"], RECOMMENDATIONS["normal"])]
+                top = a["evidence"].get("top_process") or {}
+                proc = top.get("name", "a process")
+                key = ("suspicious_tab" if a["cause"] == "suspicious" and top.get("role") == "tab"
+                       else a["cause"])
+                inc["recommendations"] = [r.format(proc=proc, label=top.get("role_label") or "browser tab")
+                                          for r in RECOMMENDATIONS.get(key, RECOMMENDATIONS["normal"])]
                 inc["summary"] = summary_text(inc)
             return inc, changed
         if self.incident is not None:
@@ -349,8 +363,15 @@ def top_processes(procs: pd.DataFrame, n: int = 8) -> list[dict]:
     last = procs[procs.ts == procs.ts.max()].sort_values("cpu_pct", ascending=False).head(n)
     return [{"pid": int(r.pid), "name": str(r.name), "create_time": _f(r.create_time),
              "cpu_pct": _f(r.cpu_pct), "private_mb": _f(r.private_mb),
-             "handles": int(r.num_handles) if pd.notna(r.num_handles) else None}
+             "handles": int(r.num_handles) if pd.notna(r.num_handles) else None,
+             **_role_fields(r.name, getattr(r, "role", None))}
             for r in last.itertuples()]
+
+
+def _role_fields(name, role) -> dict:
+    role = role if isinstance(role, str) else None
+    label = role_label(name, role)
+    return {"role": role, "role_label": label} if label else {}
 
 
 def evidence_for(cause: str, run: dict, top: list[dict]) -> dict:
@@ -360,8 +381,10 @@ def evidence_for(cause: str, run: dict, top: list[dict]) -> dict:
     if procs.empty:
         return ev
     recent = procs[procs.ts >= procs.ts.max() - 60]
+    if "role" not in recent:
+        recent = recent.assign(role=None)
     g = recent.groupby(["pid", "create_time"], dropna=False)
-    agg = g.agg(name=("name", "last"), ppid=("ppid", "last"), cpu=("cpu_pct", "mean"),
+    agg = g.agg(name=("name", "last"), ppid=("ppid", "last"), cpu=("cpu_pct", "mean"), role=("role", "last"),
                 m0=("private_mb", "first"), m1=("private_mb", "last"),
                 h0=("num_handles", "first"), h1=("num_handles", "last"),
                 io=("read_bps", "mean"), wio=("write_bps", "mean")).reset_index()
@@ -381,7 +404,7 @@ def evidence_for(cause: str, run: dict, top: list[dict]) -> dict:
     ev["top_process"] = {"pid": int(best.pid), "name": str(best["name"]), "ppid": _f(best.ppid),
                          "create_time": _f(best.create_time), "cpu_pct": _f(best.cpu),
                          "mem_growth_mb": _f(best.mem_growth), "handle_growth": _f(best.handle_growth),
-                         "io_bps": _f(best.io_total)}
+                         "io_bps": _f(best.io_total), **_role_fields(best["name"], best.role)}
     if len(family) > 1:
         now_rows = recent[(recent.ts == recent.ts.max()) & (recent.name == best["name"])]
         ev["process_group"] = {"name": str(best["name"]), "count": int(len(family)),

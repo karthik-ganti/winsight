@@ -29,6 +29,8 @@ import numpy as np
 import pandas as pd
 from numpy.lib.stride_tricks import sliding_window_view
 
+from agent.browser import browser_family, browser_role
+
 warnings.filterwarnings("ignore", category=RuntimeWarning)
 
 SYS_COLS = ["cpu_pct", "cpu_perf_pct", "proc_queue_len", "ctx_switches_ps", "interrupts_ps",
@@ -40,9 +42,25 @@ SYS_COLS = ["cpu_pct", "cpu_perf_pct", "proc_queue_len", "ctx_switches_ps", "int
 # feature: the disk_io injector's temp files change free space, a lab-only shortcut.
 PROC_COLS = ["n_procs", "n_threads", "n_handles", "total_private_mb",
              "top1_cpu", "top1_share", "n_busy", "top_private_mb", "top_io_bps",
-             "fg_is_top_cpu", "top_cpu_age_log"]
+             "fg_is_top_cpu", "top_cpu_age_log",
+             # browsers: CPU of all browser processes, busiest process is a tab, and whether the
+             # busiest process is the foreground app or its child (a tab working while the user
+             # looks at another app is the cryptojacking pattern)
+             "browser_cpu_pct", "top_is_browser_tab", "top_cpu_fg_app"]
 # user idle time is kept in the timeline for the dashboard but NOT used as a feature:
 # in lab sessions it only reflects whether the operator was at the keyboard (a confounder).
+# Memory measured against the machine's own RAM, so a leak looks the same on a 8 GB and a 16 GB
+# PC, with a small or a large page file (absolute MB and commit-limit % do not transfer).
+REL_SYS_COLS = ["commit_ram_pct", "avail_ram_pct"]
+REL_PROC_COLS = ["top_private_ram_pct", "total_private_ram_pct"]
+SYS_FEATS = SYS_COLS + REL_SYS_COLS
+# Absolute counts and sizes describe the machine more than its state (305 vs 243 processes,
+# 146k vs 110k handles at rest on the two lab laptops). Their window LEVELS are left out of the
+# models; their trend and deviation-from-normal features (__slope, __dev, __z) are kept.
+MACHINE_LEVEL_COLS = ("n_procs", "n_threads", "n_handles", "total_private_mb", "top_private_mb",
+                      "mem_avail_mb", "top_io_bps", "top1_cpu")
+LEVEL_STATS = ("mean", "max", "min", "last", "std")
+PROC_FEATS = PROC_COLS + REL_PROC_COLS
 PROBE_COLS = ["compute_ms", "io_ms", "alloc_ms", "spawn_ms", "resume_ms"]
 HORIZONS = (30, 60, 120)
 
@@ -89,6 +107,15 @@ def per_second(df: pd.DataFrame, cols: list[str], index: np.ndarray, ffill: int 
 
 
 # ------------------------------------------------------------- timeline ----
+def _ram_mb(meta: dict) -> float:
+    """Physical RAM of the recorded machine (agent meta), or of this machine (live agent)."""
+    try:
+        return float(meta["ram_gb"]) * 1024
+    except (KeyError, TypeError, ValueError):
+        import psutil
+        return psutil.virtual_memory().total / 1024 ** 2
+
+
 def build_timeline(run: dict) -> pd.DataFrame:
     sysdf = run["system"].copy()
     if sysdf.empty:
@@ -96,10 +123,11 @@ def build_timeline(run: dict) -> pd.DataFrame:
     sysdf["commit_pct"] = 100 * sysdf.mem_committed_mb / sysdf.mem_commit_limit_mb
     sec = np.arange(int(sysdf.ts.min()), int(sysdf.ts.max()) + 1)
 
-    tl = per_second(sysdf, SYS_COLS + ["disk_free_gb", "fg_pid", "user_idle_s"], sec, ffill=3)
+    tl = per_second(sysdf, SYS_COLS + ["mem_committed_mb", "disk_free_gb", "fg_pid", "user_idle_s"],
+                    sec, ffill=3)
     tl = tl.join(per_second(run["proc_summary"],
                             ["n_procs", "n_threads", "n_handles", "total_private_mb"], sec, ffill=4))
-    tl = tl.join(process_aggregates(run["processes"], tl, sec))
+    tl = tl.join(process_aggregates(run["processes"], tl, sec, run.get("proc_events")))
     tl["user_idle_log"] = np.log1p(tl.user_idle_s)
     tl = tl.join(per_second(run["probe"], PROBE_COLS, sec, ffill=None))
     tl = tl.join(per_second_counts(run, sec))
@@ -109,6 +137,11 @@ def build_timeline(run: dict) -> pd.DataFrame:
         tl["n_cpu"] = float(n_cpu) if n_cpu else float(os.cpu_count() or 1)
     except (TypeError, ValueError):
         tl["n_cpu"] = float(os.cpu_count() or 1)
+    ram_mb = _ram_mb(run.get("meta") or {})
+    tl["commit_ram_pct"] = 100 * tl.mem_committed_mb / ram_mb
+    tl["avail_ram_pct"] = 100 * tl.mem_avail_mb / ram_mb
+    tl["top_private_ram_pct"] = 100 * tl.top_private_mb / ram_mb
+    tl["total_private_ram_pct"] = 100 * tl.total_private_mb / ram_mb
     tl.index.name = "sec"
     return tl
 
@@ -142,14 +175,31 @@ def per_second_counts(run: dict, sec: np.ndarray) -> pd.DataFrame:
     return out
 
 
-def process_aggregates(procs: pd.DataFrame, tl: pd.DataFrame, sec: np.ndarray) -> pd.DataFrame:
+def process_roles(procs: pd.DataFrame, events: pd.DataFrame | None) -> pd.Series:
+    """Browser role of every process row: recorded by agent >= 0.4, otherwise derived from the
+    command line logged when the process started (unknown for processes older than the run)."""
+    role = procs["role"] if "role" in procs else pd.Series(None, index=procs.index, dtype=object)
+    if events is not None and not events.empty and role.isna().any():
+        st = events[(events.kind == "start") & events.cmdline.notna()]
+        known = {(int(r.pid), round(r.create_time or 0)): browser_role(r.name, r.cmdline)
+                 for r in st.itertuples()}
+        guess = [known.get((int(p), round(c))) if pd.notna(c) else None
+                 for p, c in zip(procs.pid, procs.create_time)]
+        role = role.where(role.notna(), pd.Series(guess, index=procs.index, dtype=object))
+    return role
+
+
+def process_aggregates(procs: pd.DataFrame, tl: pd.DataFrame, sec: np.ndarray,
+                       events: pd.DataFrame | None = None) -> pd.DataFrame:
     """Per-sample summaries of the top-K process table, forward-filled to 1 s."""
     cols = ["top1_cpu", "top1_share", "n_busy", "top_private_mb", "top_io_bps",
-            "fg_is_top_cpu", "top_cpu_age_log"]
+            "fg_is_top_cpu", "top_cpu_age_log", "browser_cpu_pct", "top_is_browser_tab", "top_cpu_fg_app"]
     if procs.empty:
         return pd.DataFrame(np.nan, index=sec, columns=cols)
     procs = procs.assign(sec=np.floor(procs.ts).astype(np.int64),
-                         io=procs.read_bps + procs.write_bps)
+                         io=procs.read_bps + procs.write_bps,
+                         role=process_roles(procs, events),
+                         family=procs.name.map(browser_family))
     rows = []
     for s, g in procs.groupby("sec"):
         top = g.loc[g.cpu_pct.idxmax()]
@@ -157,6 +207,12 @@ def process_aggregates(procs: pd.DataFrame, tl: pd.DataFrame, sec: np.ndarray) -
         fg = tl.fg_pid.get(s, np.nan)
         age = s - top.create_time if pd.notna(top.create_time) else np.nan
         rows.append({
+            "browser_cpu_pct": float(g.cpu_pct[g.family.notna()].sum()),
+            "top_is_browser_tab": float(top.role == "tab"),
+            # busiest process is the foreground app or its child (a browser tab's parent is the
+            # browser window process)
+            "top_cpu_fg_app": (float(int(fg) in (int(top.pid), int(top.ppid) if pd.notna(top.ppid) else -1))
+                               if pd.notna(fg) else np.nan),
             "sec": s,
             "top1_cpu": top.cpu_pct,
             "top1_share": top.cpu_pct / max(sys_cpu, 1.0) if pd.notna(sys_cpu) else np.nan,
@@ -357,8 +413,8 @@ def window_features(tl: pd.DataFrame, run: dict, idx: np.ndarray, window: int) -
         return sliding_window_view(v, window, axis=0)[idx - (window - 1)].transpose(0, 2, 1)
 
     feats = {}
-    feats.update(window_stats(stack(SYS_COLS), SYS_COLS, "m__"))
-    feats.update(window_stats(stack(PROC_COLS), PROC_COLS, "p__"))
+    feats.update(window_stats(stack(SYS_FEATS), SYS_FEATS, "m__"))
+    feats.update(window_stats(stack(PROC_FEATS), PROC_FEATS, "p__"))
     feats.update(window_stats(stack(PROBE_COLS), PROBE_COLS, "q__"))
     feats.update(deviation_features(tl, idx, window))
     feats.update(per_process_growth(run["processes"], ends, window))
@@ -377,7 +433,7 @@ def deviation_features(tl: pd.DataFrame, idx: np.ndarray, window: int) -> dict[s
     what a fault produces, and it transfers across machines.
     """
     out = {}
-    for prefix, cols in (("m__", SYS_COLS), ("p__", PROC_COLS)):
+    for prefix, cols in (("m__", SYS_FEATS), ("p__", PROC_FEATS)):
         v = tl[cols]
         base = v.rolling(DEV_BASELINE_S, min_periods=30).median().shift(window)
         spread = (v.rolling(DEV_BASELINE_S, min_periods=30).quantile(0.9)

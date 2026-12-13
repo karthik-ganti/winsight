@@ -67,6 +67,8 @@ class ProcessInfo(BaseModel):
     cpu_pct: float | None = None
     private_mb: float | None = None
     handles: int | None = None
+    role: str | None = Field(default=None, max_length=40)          # browser: tab / extension / gpu ...
+    role_label: str | None = Field(default=None, max_length=80)    # e.g. "Chrome tab"
 
 
 class HeartbeatIn(BaseModel):

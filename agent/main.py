@@ -22,7 +22,7 @@ import psutil
 from .collectors import EventLogCollector, ProcessCollector, ResponsivenessProbe, SystemCollector
 from .storage import Storage
 
-AGENT_VERSION = "0.3.0"  # 0.2: resume probe; 0.3: live engine + cloud
+AGENT_VERSION = "0.4.0"  # 0.2: resume probe; 0.3: live engine + cloud
 log = logging.getLogger("agent")
 
 

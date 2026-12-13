@@ -22,6 +22,11 @@ const ACTIONS = {
 };
 
 // ------------------------------------------------------------------ utils --
+// Browser sub-process label ("Chrome tab", "Edge extension") next to the process name.
+function roleTag(p) {
+  return p && p.role_label ? ` <span class="small muted">· ${esc(p.role_label)}</span>` : "";
+}
+
 function esc(v) {
   return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;",
     '"': "&quot;", "'": "&#39;" }[c]));
@@ -182,7 +187,7 @@ async function viewDevice(id) {
       <div class="card"><h2>Busiest processes</h2>
         ${procs.length ? `<div class="table-wrap"><table>
           <tr><th>Process</th><th class="num">PID</th><th class="num">CPU</th><th class="num">Private MB</th><th></th></tr>
-          ${procs.map((p, i) => `<tr><td>${esc(p.name)}</td><td class="num">${p.pid}</td>
+          ${procs.map((p, i) => `<tr><td>${esc(p.name)}${roleTag(p)}</td><td class="num">${p.pid}</td>
             <td class="num">${pct(p.cpu_pct)}</td><td class="num">${p.private_mb == null ? "-" : Math.round(p.private_mb)}</td>
             <td><button data-proc="${i}">Act</button></td></tr>`).join("")}
         </table></div>` : '<p class="muted">No data yet.</p>'}
@@ -190,7 +195,7 @@ async function viewDevice(id) {
       ${paused.length ? `<div class="card"><h2>Paused by WinSight</h2>
         <p class="small muted">These programs are suspended. Resume them when the PC has recovered, or end them.</p>
         <div class="table-wrap"><table><tr><th>Process</th><th class="num">PID</th><th></th></tr>
-          ${paused.map((p, i) => `<tr><td>${esc(p.name)}</td><td class="num">${p.pid}</td>
+          ${paused.map((p, i) => `<tr><td>${esc(p.name)}${roleTag(p)}</td><td class="num">${p.pid}</td>
             <td class="row"><button data-resume="${i}">Resume</button>
               <button class="danger" data-end="${i}">End</button></td></tr>`).join("")}
         </table></div></div>` : ""}
@@ -291,13 +296,16 @@ async function viewIncident(id) {
       </div>`).join("") || '<p class="muted">No explanation available.</p>'}
     </div>
     <div class="card"><h2>Evidence</h2>
-      ${top ? `<p>Most involved process: <b>${esc(top.name)}</b>${top.pid ? ` (PID ${top.pid})` : ""}
+      ${top ? `<p>Most involved process: <b>${esc(top.name)}</b>${roleTag(top)}${top.pid ? ` (PID ${top.pid})` : ""}
         ${top.cpu_pct != null ? `- CPU ${pct(top.cpu_pct)}` : ""}
         ${top.mem_growth_mb ? `- memory +${Math.round(top.mem_growth_mb)} MB/min` : ""}
         ${top.handle_growth ? `- handles +${Math.round(top.handle_growth)}/min` : ""}
         ${top.restarts ? `- ${top.restarts} restarts` : ""}</p>` : ""}
       ${group ? `<p class="small">${group.count} processes named <b>${esc(group.name)}</b>
         use ${pct(group.cpu_pct_total)} CPU together.</p>` : ""}
+      ${top && top.role === "tab" ? `<p class="small">This is one browser tab process (all tabs of one
+        site share it). Ending it closes only those tabs; the browser then shows a "page crashed"
+        message on exactly the tab(s) that caused the load.</p>` : ""}
       ${timelineTable(ev.timeline)}
     </div>
     <div class="card"><h2>What you can do</h2>

@@ -32,7 +32,7 @@ LOG_COLS = {"ctx_switches_ps", "interrupts_ps", "pages_ps", "page_faults_ps", "d
             "disk_write_bps", "disk_read_iops", "disk_write_iops", "net_sent_bps", "net_recv_bps",
             "disk_queue_len", "disk_sec_per_transfer", "n_handles", "n_threads", "total_private_mb",
             "top_private_mb", "top_io_bps", "proc_queue_len", "mem_avail_mb"}
-GROUPS = {"M": ds.SYS_COLS, "P": ds.PROC_COLS + ["proc_starts", "proc_starts_temp"],
+GROUPS = {"M": ds.SYS_FEATS, "P": ds.PROC_FEATS + ["proc_starts", "proc_starts_temp"],
           "E": ["ev_error", "ev_warning", "ev_crash"]}
 FUSION = {"M": ["M"], "M+P": ["M", "P"], "M+P+E": ["M", "P", "E"]}
 

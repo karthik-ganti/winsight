@@ -39,7 +39,7 @@ SCHEMA: dict[str, list[tuple[str, str]]] = {
         ("name", "TEXT"), ("exe", "TEXT"), ("create_time", "REAL"),
         ("cpu_pct", "REAL"), ("rss_mb", "REAL"), ("private_mb", "REAL"),
         ("num_threads", "INTEGER"), ("num_handles", "INTEGER"),
-        ("read_bps", "REAL"), ("write_bps", "REAL"),
+        ("read_bps", "REAL"), ("write_bps", "REAL"), ("role", "TEXT"),
     ],
     # Process start / exit events (for the incident timeline and suspicious-activity cues).
     "proc_events": [
@@ -110,6 +110,10 @@ class Storage:
         conn.execute("PRAGMA synchronous=NORMAL")
         for table, cols in SCHEMA.items():
             conn.execute(f"CREATE TABLE IF NOT EXISTS {table} ({', '.join(f'{c} {t}' for c, t in cols)})")
+            have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+            for c, t in cols:  # database from an older agent version: add new columns
+                if c not in have:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {c} {t}")
             if cols[0][0] == "ts":
                 conn.execute(f"CREATE INDEX IF NOT EXISTS idx_{table}_ts ON {table}(ts)")
         conn.commit()

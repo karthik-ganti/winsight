@@ -5,13 +5,14 @@
 
 For every held-out machine it reports root-cause macro-F1 and early-warning quality, next to the
 within-machine score (session-grouped CV on that machine alone), so the drop caused by moving to
-new hardware is visible. Two feature sets are compared:
+new hardware is visible. Three feature sets are compared:
 
-* all       - every system/process/event feature (absolute levels included)
-* relative  - only scale-free features: deviation from the machine's own recent normal
-              (__dev, __z), percentages / shares, and event counts. Absolute levels such as
-              "11 GB private memory" or "140k handles" differ between PCs; relative features
-              should transfer better.
+* with machine levels - every system/process/event feature, including window levels of absolute
+                        counts and sizes ("11 GB private memory", "140k handles")
+* relative            - only scale-free features: deviation from the machine's own recent normal
+                        (__dev, __z), percentages / shares (incl. memory as % of RAM), events
+* normalised          - all features except those absolute levels (their trend and deviation are
+                        kept); this is the set the deployed models use
 
 Writes reports/cross_machine.md and .json.
 """
@@ -34,10 +35,12 @@ RELATIVE_HINTS = ("pct", "share")
 
 
 def feature_sets(df: pd.DataFrame) -> dict[str, list[str]]:
-    allc = feature_cols(df, ("m__", "p__", "e__"))
-    rel = [c for c in allc if c.endswith(("__dev", "__z")) or c.startswith("e__")
+    raw = feature_cols(df, ("m__", "p__", "e__"), machine_levels=True)
+    rel = [c for c in raw if c.endswith(("__dev", "__z")) or c.startswith("e__")
            or any(h in c.split("__")[1] for h in RELATIVE_HINTS)]
-    return {"all": allc, "relative": rel}
+    # "normalised" is what the deployed models use (absolute count/size levels left out).
+    return {"with machine levels": raw, "relative": rel,
+            "normalised": feature_cols(df, ("m__", "p__", "e__"))}
 
 
 def rc_subset(win: pd.DataFrame) -> pd.DataFrame:
@@ -133,9 +136,9 @@ def write_report(res: dict, path: Path) -> None:
             t, w = v["transfer"], v["within"]
             L.append(f"| {held} | {fs} | {w.get('macro_f1', float('nan')):.3f} | "
                      f"{t.get('macro_f1', float('nan')):.3f} | {t.get('accuracy', float('nan')):.3f} |")
-    L += ["", "Per-class F1 when transferring (all features):", ""]
+    L += ["", "Per-class F1 when transferring (normalised features, as deployed):", ""]
     for held, r in res["held_out"].items():
-        pc = r["root_cause"]["all"]["transfer"].get("per_class_f1", {})
+        pc = r["root_cause"]["normalised"]["transfer"].get("per_class_f1", {})
         L.append(f"* {held}: " + ", ".join(f"{c} {v:.2f}" for c, v in pc.items()))
     L += ["", f"## Early warning (H = 60 s, alarm held {ALARM_PERSIST} windows, threshold chosen on the "
           "training machines)", "",

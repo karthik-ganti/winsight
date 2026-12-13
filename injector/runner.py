@@ -23,9 +23,10 @@ import psutil
 
 from .faults import REGISTRY, cleanup_work_dir, fault_entry
 
-INJECTOR_VERSION = "0.3.0"  # 0.2: cpu_hog oversubscribes, memory_leak thrashes; 0.3: suspicious_sim
+INJECTOR_VERSION = "0.4.0"  # 0.2: cpu_hog oversubscribes, memory_leak thrashes; 0.3: suspicious_sim; 0.4: browser faults
 DEFAULT_CAMPAIGN = ["cpu_hog", "memory_leak", "disk_io", "resource_leak",
-                    "crash_loop", "heavy_workload", "suspicious_sim", "none"]
+                    "crash_loop", "heavy_workload", "suspicious_sim", "browser_miner_sim",
+                    "browser_heavy", "none"]
 
 
 def keep_awake(on: bool) -> None:

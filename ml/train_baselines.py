@@ -32,6 +32,8 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 from xgboost import XGBClassifier
 
+from ml import dataset as ds
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
@@ -43,8 +45,14 @@ ABSTAIN_CONF = 0.6       # below this max-probability the diagnosis is "uncertai
 ALARM_PERSIST = 2        # deployed rule: warn only after this many consecutive high-risk windows
 
 
-def feature_cols(df: pd.DataFrame, prefixes: tuple[str, ...]) -> list[str]:
-    return [c for c in df.columns if c.startswith(prefixes)]
+def is_machine_level(c: str) -> bool:
+    """Window level (mean/max/...) of an absolute count or size, e.g. p__n_handles__mean."""
+    parts = c.split("__")
+    return len(parts) == 3 and parts[1] in ds.MACHINE_LEVEL_COLS and parts[2] in ds.LEVEL_STATS
+
+
+def feature_cols(df: pd.DataFrame, prefixes: tuple[str, ...], machine_levels: bool = False) -> list[str]:
+    return [c for c in df.columns if c.startswith(prefixes) and (machine_levels or not is_machine_level(c))]
 
 
 def make_model(name: str, n_classes: int, pos_weight: float = 1.0):

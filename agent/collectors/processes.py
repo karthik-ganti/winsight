@@ -11,6 +11,8 @@ import time
 import psutil
 import win32pdh
 
+from agent.browser import browser_family, browser_role
+
 MB = 1024 ** 2
 COUNTERS = {
     "cpu": "% Processor Time",
@@ -112,20 +114,24 @@ class ProcessCollector:
         out = []
         for inst, r in chosen.items():
             d = self._detail(inst, r["pid"])
-            out.append({**r, "exe": d["exe"], "create_time": d["create_time"]})
+            out.append({**r, "exe": d["exe"], "create_time": d["create_time"], "role": d.get("role")})
         return out
 
     def _detail(self, inst: str, pid: int, want_cmdline: bool = False) -> dict:
         d = self._details.get(inst)
         if d is None:
-            d = {"exe": None, "create_time": None}
+            d = {"exe": None, "create_time": None, "role": None}
+            name = inst.rpartition(":")[0]
             try:
                 p = psutil.Process(pid)
                 d["exe"] = _safe(p.exe)
                 d["create_time"] = _safe(p.create_time)
-                if want_cmdline:
+                # Browsers run tabs, extensions and GPU work as same-named processes; the
+                # command line says which is which (read once per process, browsers only).
+                if want_cmdline or browser_family(name):
                     cmd = _safe(lambda: " ".join(p.cmdline()))
                     d["cmdline"] = cmd[:1000] if cmd else None
+                    d["role"] = browser_role(name, d["cmdline"])
             except psutil.Error:
                 pass
             self._details[inst] = d
