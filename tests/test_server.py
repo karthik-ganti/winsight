@@ -256,3 +256,20 @@ def test_closed_registration_allows_only_first_account(tmp_path):
     assert r.status_code == 403
     assert client.post("/api/auth/login", json={"email": "karthik@example.com",
                                                 "password": "correct-horse"}).status_code == 200
+
+
+def test_agent_download_hidden_served_or_linked(tmp_path):
+    settings = Settings(data_dir=tmp_path)
+    client = TestClient(create_app(settings))
+    assert client.get("/api/config").json()["agent_download"] is None
+    assert client.get("/download/agent").status_code == 404
+
+    settings.agent_installer_path.parent.mkdir(parents=True)
+    settings.agent_installer_path.write_bytes(b"MZ-installer")
+    assert client.get("/api/config").json()["agent_download"] == "/download/agent"
+    r = client.get("/download/agent")
+    assert r.status_code == 200 and r.content == b"MZ-installer"
+    assert "WinSight-Agent-Setup.exe" in r.headers["content-disposition"]
+
+    settings.agent_download_url = "https://example.com/WinSight-Agent-Setup.exe"
+    assert client.get("/api/config").json()["agent_download"] == settings.agent_download_url

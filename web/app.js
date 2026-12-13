@@ -409,10 +409,20 @@ async function viewSettings() {
   $("#ef").addEventListener("submit", async (e) => {
     e.preventDefault();
     const r = await api("/api/devices/enroll-code", { method: "POST", body: Object.fromEntries(new FormData(e.target)) });
+    const dl = cfg.agent_download;
     $("#code").innerHTML = `<p>Enrollment code (valid 15 minutes, single use):</p><div class="code">${esc(r.code)}</div>
-      <p class="small">On the PC, in the WinSight folder, run:</p>
-      <pre>python -m agent enroll --server ${esc(location.origin)} --code ${esc(r.code)}
-python -m agent</pre>`;
+      ${dl ? `<ol class="steps">
+        <li><a class="btn primary" href="${esc(dl)}" download>Download WinSight for Windows</a>
+          <span class="small muted">about 120 MB, Windows 10 or 11, no administrator rights needed</span></li>
+        <li>Run the installer on the PC. If Windows shows "Windows protected your PC", choose
+          <b>More info</b> and then <b>Run anyway</b> (the installer is not code-signed).</li>
+        <li>When the installer asks, enter the dashboard address <code>${esc(location.origin)}</code>
+          and the code above. The PC appears here within a minute.</li>
+      </ol>` : `<p class="small muted">No installer is published on this server; use the Python agent below.</p>`}
+      <details${dl ? "" : " open"}><summary class="small">Advanced: run the agent from the source code (Python)</summary>
+        <p class="small">In the WinSight folder on the PC, run:</p>
+        <pre>python -m agent enroll --server ${esc(location.origin)} --code ${esc(r.code)}
+python -m agent</pre></details>`;
   });
   $("#alf").addEventListener("submit", async (e) => {
     e.preventDefault();

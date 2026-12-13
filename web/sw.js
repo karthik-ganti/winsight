@@ -1,6 +1,6 @@
 /* Service worker: caches the app shell so the dashboard opens instantly and works
    as an installed app; API calls always go to the network. */
-const CACHE = "winsight-v3";
+const CACHE = "winsight-v4";
 const SHELL = ["/", "/static/app.js", "/static/style.css", "/static/icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
@@ -14,7 +14,8 @@ self.addEventListener("activate", (e) => {
 
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.pathname.startsWith("/api/")) return;
+  // API calls and the agent installer (about 120 MB) always go straight to the network.
+  if (e.request.method !== "GET" || url.pathname.startsWith("/api/") || url.pathname.startsWith("/download/")) return;
   // Network first, cache as fallback (keeps the shell fresh after updates).
   e.respondWith(fetch(e.request).then((res) => {
     const copy = res.clone();

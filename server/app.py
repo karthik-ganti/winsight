@@ -2,7 +2,7 @@
 import logging
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -44,6 +44,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/health")
     def health():
         return {"ok": True}
+
+    @app.get("/download/agent", include_in_schema=False)
+    def download_agent():
+        """The Windows installer (public: it holds no secrets; enrolling needs a code)."""
+        path = settings.agent_installer_path
+        if not path.is_file():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No agent installer on this server")
+        return FileResponse(path, filename="WinSight-Agent-Setup.exe",
+                            media_type="application/vnd.microsoft.portable-executable")
 
     if WEB_DIR.exists():
         app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")

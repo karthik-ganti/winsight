@@ -30,6 +30,7 @@ python -m agent            # now also sends heartbeats / incidents and accepts c
 | `WINSIGHT_OPEN_REGISTRATION` | `1` | set `0` on a public server: only the first account can register |
 | `WINSIGHT_TOKEN_HOURS` | `12` | dashboard login lifetime |
 | `WINSIGHT_PUBLIC_URL` | `http://localhost:8000` | link placed in alert messages |
+| `WINSIGHT_AGENT_DOWNLOAD_URL` | — | link for the dashboard's *Download WinSight* button; without it the server offers `<data_dir>/downloads/WinSight-Agent-Setup.exe` at `/download/agent` if that file exists, otherwise the button is hidden |
 | `WINSIGHT_ALERT_COOLDOWN_S` | `600` | minimum gap between alerts for the same device and cause |
 | `WINSIGHT_COMMAND_TTL_S` | `300` | remote commands expire after this |
 | `TELEGRAM_BOT_TOKEN` | — | enables Telegram alerts (users enter their chat id in Settings) |

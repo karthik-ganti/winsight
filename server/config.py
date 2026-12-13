@@ -27,6 +27,8 @@ class Settings:
     smtp_from: str = field(default_factory=lambda: _env("SMTP_FROM"))
     vapid_subject: str = field(default_factory=lambda: _env("WINSIGHT_VAPID_SUBJECT", "mailto:admin@example.com"))
     alert_cooldown_s: int = field(default_factory=lambda: int(_env("WINSIGHT_ALERT_COOLDOWN_S", "600")))
+    # Agent installer: a link (e.g. a GitHub release asset), or the file at <data_dir>/downloads/
+    agent_download_url: str = field(default_factory=lambda: _env("WINSIGHT_AGENT_DOWNLOAD_URL"))
     # Remote commands
     command_ttl_s: int = field(default_factory=lambda: int(_env("WINSIGHT_COMMAND_TTL_S", "300")))
     snapshot_retention_days: int = 7
@@ -49,3 +51,14 @@ class Settings:
     @property
     def signing_key_path(self) -> Path:
         return self.data_dir / "command_signing_key.pem"
+
+    @property
+    def agent_installer_path(self) -> Path:
+        return self.data_dir / "downloads" / "WinSight-Agent-Setup.exe"
+
+    @property
+    def agent_download(self) -> str | None:
+        """Where the dashboard's "Download agent" button points, or None to hide it."""
+        if self.agent_download_url:
+            return self.agent_download_url
+        return "/download/agent" if self.agent_installer_path.is_file() else None
