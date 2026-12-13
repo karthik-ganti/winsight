@@ -23,3 +23,6 @@ Windows_Performance_Root_Cause_*.pdf
 models/
 reports/sessions/
 server_data/
+
+# Installer build output (packaging/build.ps1)
+build/

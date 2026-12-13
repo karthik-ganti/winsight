@@ -5,7 +5,6 @@ Enroll once:   python -m agent enroll --server https://your-server --code ABCD23
 """
 import json
 import logging
-import platform
 import socket
 from pathlib import Path
 
@@ -13,15 +12,17 @@ import requests
 
 from protocol import sign_request_headers
 
+from . import paths, sysinfo
+
 log = logging.getLogger("agent.cloud")
-DEFAULT_CONFIG = Path("data") / "agent_cloud.json"
+DEFAULT_CONFIG = paths.default_cloud_config()
 
 
 def enroll(server: str, code: str, config_path: Path = DEFAULT_CONFIG, agent_version: str = "",
            hostname: str | None = None) -> dict:
     r = requests.post(f"{server.rstrip('/')}/api/agent/enroll", timeout=15, json={
         "code": code, "hostname": hostname or socket.gethostname(),
-        "os": f"{platform.system()} {platform.release()} ({platform.version()})",
+        "os": sysinfo.os_description(),
         "agent_version": agent_version})
     if r.status_code != 201:
         raise RuntimeError(f"enrollment failed ({r.status_code}): {r.text[:200]}")

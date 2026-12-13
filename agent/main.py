@@ -5,6 +5,7 @@ Usage:
     python -m agent --duration 600        # run for 10 minutes
     python -m agent --machine-id laptop2 --out data/raw
     python -m agent enroll --server URL --code CODE   # connect to a WinSight server
+    python -m agent connect                          # the same, asking for the code
     python -m agent install | uninstall | status     # start hidden at every logon
 
 A custom --machine-id (also for enroll and install) replaces the PC's hostname in everything
@@ -14,7 +15,6 @@ import argparse
 import json
 import logging
 import os
-import platform
 import re
 import socket
 import threading
@@ -23,10 +23,11 @@ from pathlib import Path
 
 import psutil
 
+from . import paths, sysinfo
 from .collectors import EventLogCollector, ProcessCollector, ResponsivenessProbe, SystemCollector
 from .storage import Storage
 
-AGENT_VERSION = "0.4.0"  # 0.2: resume probe; 0.3: live engine + cloud
+AGENT_VERSION = "0.5.0"  # 0.2: resume probe; 0.3: live engine + cloud; 0.4: browser roles; 0.5: installer
 log = logging.getLogger("agent")
 
 
@@ -85,8 +86,8 @@ def machine_meta(machine_id: str, run_id: str, cfg: dict) -> list[dict]:
         "run_id": run_id,
         "agent_version": AGENT_VERSION,
         "hostname": reported_hostname(machine_id),
-        "os": f"{platform.system()} {platform.release()} ({platform.version()})",
-        "cpu": platform.processor(),
+        "os": sysinfo.os_description(),
+        "cpu": sysinfo.cpu_name(),
         "cpu_logical": psutil.cpu_count(),
         "cpu_physical": psutil.cpu_count(logical=False),
         "ram_gb": round(vm.total / 1024 ** 3, 2),
@@ -97,18 +98,86 @@ def machine_meta(machine_id: str, run_id: str, cfg: dict) -> list[dict]:
     return [{"key": k, "value": str(v)} for k, v in meta.items()]
 
 
-def enroll_main(argv) -> None:
-    from .cloud import DEFAULT_CONFIG, enroll
+def _single_instance() -> bool:
+    """Only one installed agent per user session (named mutex, released when the process ends)."""
+    import win32api
+    import win32event
+    import winerror
+    global _MUTEX
+    _MUTEX = win32event.CreateMutex(None, False, "Local\\WinSightAgent")
+    return win32api.GetLastError() != winerror.ERROR_ALREADY_EXISTS
+
+
+def enroll_main(argv) -> int:
+    from .cloud import enroll
     ap = argparse.ArgumentParser(prog="agent enroll", description="Connect this PC to a WinSight server")
     ap.add_argument("--server", required=True, help="e.g. https://winsight.example.com")
     ap.add_argument("--code", required=True, help="enrollment code from the dashboard")
-    ap.add_argument("--config", default=str(DEFAULT_CONFIG))
+    ap.add_argument("--config", default=str(paths.default_cloud_config()))
     ap.add_argument("--machine-id", type=machine_id_arg, default=None,
                     help="name shown on the dashboard instead of this PC's hostname")
+    ap.add_argument("--result-file", default=None, help=argparse.SUPPRESS)  # read by the installer
     args = ap.parse_args(argv)
-    cfg = enroll(args.server, args.code, Path(args.config), AGENT_VERSION,
-                 hostname=reported_hostname(args.machine_id))
+    try:
+        cfg = enroll(args.server, args.code, Path(args.config), AGENT_VERSION,
+                     hostname=reported_hostname(args.machine_id))
+    except Exception as exc:  # noqa: BLE001 - every failure becomes a message for the user
+        msg = enroll_error_text(exc)
+        _write_result(args.result_file, msg)
+        print(msg)
+        return 1
+    _write_result(args.result_file, "ok")
     print(f"enrolled as device {cfg['device_id']}; settings saved to {args.config}")
+    return 0
+
+
+def enroll_error_text(exc: Exception) -> str:
+    import requests
+    text = str(exc)
+    if "Invalid or expired" in text:
+        return ("The enrollment code is wrong, already used or expired (codes are valid for a short "
+                "time). Create a new one on the dashboard: Devices > Add device.")
+    if isinstance(exc, requests.exceptions.SSLError):
+        return "Could not make a secure connection to the server (certificate problem)."
+    if isinstance(exc, requests.RequestException):
+        return "Could not reach the server. Check the address and the internet connection."
+    return f"Enrollment failed: {text[:300]}"
+
+
+def _write_result(path: str | None, text: str) -> None:
+    if path:
+        Path(path).write_text(text, encoding="utf-8")
+
+
+def connect_main(argv) -> int:
+    """Interactive enrollment for the Start menu shortcut, then restart the installed agent."""
+    ap = argparse.ArgumentParser(prog="winsight connect")
+    ap.add_argument("--server", default=None)
+    args = ap.parse_args(argv)
+    print("Connect this PC to your WinSight dashboard.\n"
+          "On the dashboard open Devices > Add device to get an enrollment code.\n")
+    server = args.server or input("Server address (e.g. https://winsight.example.com): ").strip()
+    while True:
+        code = input("Enrollment code (empty to cancel): ").strip()
+        if not code:
+            return 1
+        if enroll_main(["--server", server, "--code", code]) == 0:
+            break
+    if paths.FROZEN:
+        _restart_installed_agent()
+        print("The agent was restarted and now reports to the dashboard.")
+    input("Press Enter to close.")
+    return 0
+
+
+def _restart_installed_agent() -> None:
+    import subprocess
+    subprocess.run(["taskkill", "/F", "/IM", "WinSightAgent.exe"], capture_output=True,
+                   creationflags=subprocess.CREATE_NO_WINDOW)
+    link = (Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+            / "Startup" / "WinSight Agent.lnk")
+    if link.exists():  # same arguments as at logon (e.g. --no-actions)
+        os.startfile(link)
 
 
 def main(argv=None) -> None:
@@ -116,12 +185,14 @@ def main(argv=None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["enroll"]:
         return enroll_main(argv[1:])
+    if argv[:1] == ["connect"]:
+        return connect_main(argv[1:])
     if argv[:1] and argv[0] in ("install", "uninstall", "status"):
         from .autostart import autostart_main
         return autostart_main(argv)
     ap = argparse.ArgumentParser(prog="agent", description="WinSight telemetry agent")
     ap.add_argument("--machine-id", type=machine_id_arg, default=default_machine_id())
-    ap.add_argument("--out", default="data/raw", help="output directory")
+    ap.add_argument("--out", default=str(paths.default_out()), help="output directory")
     ap.add_argument("--duration", type=float, default=None, help="seconds to run (default: until Ctrl+C)")
     ap.add_argument("--system-interval", type=float, default=1.0)
     ap.add_argument("--process-interval", type=float, default=2.0)
@@ -129,15 +200,18 @@ def main(argv=None) -> None:
     ap.add_argument("--probe-interval", type=float, default=2.0)
     ap.add_argument("--top-k", type=int, default=10)
     ap.add_argument("--security-log", action="store_true", help="also read the Security log (needs admin)")
-    ap.add_argument("--quiet", action="store_true")
-    ap.add_argument("--models", default="models", help="trained models for live inference")
+    ap.add_argument("--quiet", action="store_true", default=paths.FROZEN)
+    ap.add_argument("--models", default=str(paths.default_models()), help="trained models for live inference")
     ap.add_argument("--no-live", action="store_true", help="collect only, no live inference")
-    ap.add_argument("--cloud-config", default="data/agent_cloud.json")
+    ap.add_argument("--cloud-config", default=str(paths.default_cloud_config()))
     ap.add_argument("--no-actions", action="store_true", help="never execute remote actions")
-    ap.add_argument("--retention-hours", type=float, default=0,
+    ap.add_argument("--retention-hours", type=float, default=paths.DEFAULT_RETENTION_HOURS,
                     help="delete telemetry older than this (0 = keep everything, for data collection)")
-    ap.add_argument("--log-file", default=None, help="log to this file (rotated) instead of the console")
+    ap.add_argument("--log-file", default=paths.default_log_file(),
+                    help="log to this file (rotated) instead of the console")
     args = ap.parse_args(argv)
+    if paths.FROZEN and not _single_instance():
+        return  # the installed agent is already running (logon start + manual start)
 
     fmt = "%(asctime)s %(levelname)s %(name)s: %(message)s"
     if args.log_file:

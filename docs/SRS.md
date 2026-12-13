@@ -128,6 +128,7 @@ the response to its heartbeat.
 | FR-A12 | Raise early warnings with the hybrid detector: sustained CPU or disk saturation, and commit-charge trend extrapolated to a time-to-exhaustion; each warning carries a plain-language reason and, for memory, the expected time to impact. |
 | FR-A13 | Remember processes it suspended (across restarts) and report them in every heartbeat so they can be resumed or ended remotely. |
 | FR-A14 | Identify the role of browser sub-processes (tab, extension, GPU, network, ...) for Chromium browsers and Firefox, and show it with the process (e.g. "Edge tab"). |
+| FR-A15 | Install on Windows without Python or administrator rights (installer with privacy notice, opt-in remote actions, enrollment code, start at logon, clean uninstall). |
 
 ### 3.2 Fault-injection lab
 | ID | Requirement |

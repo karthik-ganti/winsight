@@ -1,0 +1,33 @@
+WinSight agent - what it does and what it sends
+
+WinSight watches this PC's performance, warns you before it slows down and explains the likely
+cause on your WinSight dashboard (also on your phone).
+
+WHAT IT COLLECTS ON THIS PC
+- System load every second: CPU, memory, disk and network use.
+- The busiest processes every 2 seconds: name, CPU, memory, handles, disk activity, and for
+  browsers the kind of sub-process (tab, extension, GPU).
+- Programs that start and stop, with their command line (kept on this PC only, never sent).
+- Windows System and Application event log entries (errors, warnings, application crashes).
+- A small responsiveness test every 2 seconds (a tiny computation, file write and process start).
+This data is kept on this PC for 3 days in %LOCALAPPDATA%\WinSight and then deleted.
+
+WHAT IT SENDS TO YOUR DASHBOARD SERVER
+- Every 15 seconds: overall CPU, memory and disk use, risk level, and the busiest processes
+  (names and resource use). The server keeps these for 7 days.
+- Incidents: when a slowdown is predicted or happens, its cause, confidence and evidence.
+- The PC's name (hostname) and Windows version, once, when you connect it.
+Only the account that connected this PC can see its data. Nothing is sold or shared.
+All traffic uses HTTPS. The agent never opens a port on this PC.
+
+REMOTE ACTIONS (OFF UNLESS YOU TURN THEM ON)
+If you allow remote actions during setup, you can pause, resume or end a process on this PC from
+your dashboard. Each command is digitally signed by the server and checked by the agent; system
+and protected processes are always refused.
+
+UNINSTALLING
+Use Windows Settings > Apps > WinSight. The agent stops immediately. Remove the device on the
+dashboard to delete the data held by the server.
+
+This is a student project (B.Tech final-year project). It is provided as is, without warranty.
+By continuing you agree that this PC's performance data is collected and sent as described.

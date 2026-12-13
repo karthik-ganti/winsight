@@ -96,6 +96,20 @@ python -m agent enroll --server https://<host> --code <CODE> --machine-id laptop
 python -m agent install --machine-id laptop2
 ```
 
+## Windows installer (for other users)
+
+Users without Python install the agent with `WinSight-Agent-Setup-<version>.exe`: no administrator
+rights, a privacy notice to accept, remote actions off unless ticked, then the enrollment code from
+the dashboard (Devices > Add device). The agent starts at every logon; uninstall from Windows
+Settings > Apps. Unattended: `/VERYSILENT /SUPPRESSMSGBOXES /SERVER=https://<host> /CODE=<CODE>`.
+
+Build it (one-time setup in [packaging/build.ps1](packaging/build.ps1)):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Server https://<host>
+# -> build\installer\WinSight-Agent-Setup-0.5.0.exe (about 120 MB, includes the trained models)
+```
+
 ## Tests
 
 ```powershell

@@ -55,3 +55,15 @@ def test_install_passes_machine_id(tmp_path):
     assert "--machine-id laptop2" in vbs
     autostart.autostart_main(["install", "--no-start", "--startup-dir", str(tmp_path)])
     assert "--machine-id" not in (tmp_path / autostart.LAUNCHER_NAME).read_text(encoding="utf-8")
+
+
+def test_frozen_defaults_are_json_safe(monkeypatch, tmp_path):
+    """The installed agent stores its settings as JSON in the run metadata."""
+    import json
+    from agent import paths
+    monkeypatch.setattr(paths, "FROZEN", True)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    defaults = {"out": str(paths.default_out()), "models": str(paths.default_models()),
+                "cloud": str(paths.default_cloud_config()), "log": paths.default_log_file()}
+    json.dumps(defaults)
+    assert isinstance(paths.default_log_file(), str)

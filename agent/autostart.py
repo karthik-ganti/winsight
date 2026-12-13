@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 
 from .main import machine_id_arg
+from .paths import FROZEN, data_home
 
 PROJECT = Path(__file__).resolve().parent.parent
 LAUNCHER_NAME = "WinSight Agent.vbs"
@@ -28,8 +29,6 @@ def startup_dir() -> Path:
     return Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
 
 
-def data_home() -> Path:
-    return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "WinSight"
 
 
 def pythonw() -> str:
@@ -83,6 +82,13 @@ def autostart_main(argv) -> None:
     ap.add_argument("--no-start", action="store_true", help="install only, do not start now")
     ap.add_argument("--startup-dir", default=None, help=argparse.SUPPRESS)  # for tests
     args = ap.parse_args(argv)
+    if FROZEN:  # installed with the Windows installer: it owns the logon shortcut
+        if args.command == "status":
+            print(f"agent: {heartbeat_status()}")
+            print(f"data and log: {data_home()}")
+        else:
+            print("Use Windows Settings > Apps to uninstall WinSight; reinstall to change settings.")
+        return
     target = Path(args.startup_dir or startup_dir()) / LAUNCHER_NAME
 
     if args.command == "install":
