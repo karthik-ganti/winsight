@@ -360,6 +360,7 @@ def root_cause(win: pd.DataFrame, figdir: Path) -> dict:
             }
             if mname == "xgboost" and fs_name == "M+P+E":
                 best = pred
+                results["by_fault"] = by_fault(d, enc.inverse_transform(pred))
                 results["conformal"] = conformal_report(p, y, groups)
                 results["calibration"] = multiclass_calibration(p, y, figdir / "rca_reliability_xgb.png")
     if best is not None:
@@ -367,6 +368,21 @@ def root_cause(win: pd.DataFrame, figdir: Path) -> dict:
         X = d[feature_cols(d, FUSION["M+P+E"])]
         results["faithfulness"] = deletion_test(X, y, groups, k, enc.classes_, figdir / "rca_deletion_test.png")
     return results
+
+
+def by_fault(d: pd.DataFrame, pred: np.ndarray) -> dict:
+    """Out-of-fold diagnosis per injected fault (several faults can share one cause label,
+    e.g. suspicious_sim and browser_miner_sim are both 'suspicious')."""
+    fault = d.session_id.astype(str).str.rsplit("-", n=1).str[-1].where(d.cause != "normal", "(baseline)")
+    out = {}
+    for f, idx in d.groupby(fault).groups.items():
+        sub, pr = d.loc[idx], pd.Series(pred, index=d.index)[idx]
+        wrong = pr[pr != sub.cause].value_counts()
+        out[str(f)] = {"label": str(sub.cause.iloc[0]), "windows": int(len(sub)),
+                       "sessions": int(sub.session_id.nunique()),
+                       "correct": float((pr == sub.cause).mean()),
+                       "most_confused_with": (str(wrong.index[0]) if len(wrong) else None)}
+    return out
 
 
 # --------------------------------------------------- calibration -----------
@@ -671,6 +687,14 @@ def write_report(res: dict, path: Path) -> None:
         for name, r in rc["models"].items():
             L.append(f"| {name} | {r['macro_f1']:.3f} | {r['accuracy']:.3f} | "
                      f"{r['coverage_at_conf']:.1%} | {_f(r['accuracy_when_confident'])} |")
+        bf = rc.get("by_fault")
+        if bf:
+            L += ["", "**Diagnosis per injected fault** (XGBoost [M+P+E], out-of-fold):", "",
+                  "| injected fault | expected cause | sessions | windows | diagnosed correctly | most confused with |",
+                  "|---|---|---|---|---|---|"]
+            for f, r in sorted(bf.items()):
+                L.append(f"| {f} | {r['label']} | {r['sessions']} | {r['windows']} | {r['correct']:.1%} | "
+                         f"{r['most_confused_with'] or '-'} |")
         cf = rc.get("conformal")
         if cf and "methods" in cf:
             L += ["", f"**Confidence-aware diagnosis (split conformal, alpha = {cf['alpha']}, "

@@ -127,11 +127,12 @@ the response to its heartbeat.
 | FR-A11 | Optionally start hidden at every logon (`python -m agent install`) and keep telemetry for a limited time (default 72 h) so disk use stays bounded. |
 | FR-A12 | Raise early warnings with the hybrid detector: sustained CPU or disk saturation, and commit-charge trend extrapolated to a time-to-exhaustion; each warning carries a plain-language reason and, for memory, the expected time to impact. |
 | FR-A13 | Remember processes it suspended (across restarts) and report them in every heartbeat so they can be resumed or ended remotely. |
+| FR-A14 | Identify the role of browser sub-processes (tab, extension, GPU, network, ...) for Chromium browsers and Firefox, and show it with the process (e.g. "Edge tab"). |
 
 ### 3.2 Fault-injection lab
 | ID | Requirement |
 |---|---|
-| FR-L1 | Provide faults: cpu_hog, memory_leak, disk_io, resource_leak, crash_loop, heavy_workload (legitimate load), suspicious_sim (harmless), none. |
+| FR-L1 | Provide faults: cpu_hog, memory_leak, disk_io, resource_leak, crash_loop, heavy_workload (legitimate load), suspicious_sim (harmless), browser_miner_sim (harmless hidden mining tab), browser_heavy (legitimate heavy foreground tab), none. |
 | FR-L2 | Each session has baseline, ramp, hold and recovery phases with configurable intensity; write a ground-truth label record per session. |
 | FR-L3 | Campaign mode runs randomised sessions (fault, intensity, duration, order) unattended and keeps the machine awake. |
 | FR-L4 | Allow labeling real activities (e.g. gaming) as normal_heavy with `mark`. |
@@ -179,8 +180,8 @@ the response to its heartbeat.
 | NFR-1 | Overhead | Agent CPU ≤ 2% average on a 16-thread laptop | 0.17% (collect only), 0.49% (with live inference) |
 | NFR-2 | Overhead | Agent RAM ≤ 150 MB collect-only; ≤ 400 MB with live ML | 44 MB; about 285 MB peak (built-in TreeSHAP instead of the shap package) |
 | NFR-3 | Latency | One live assessment (with explanation) ≤ 500 ms | 130–200 ms |
-| NFR-4 | Prediction quality | Early warning PR-AUC clearly above the threshold-rule baseline; median lead time ≥ 30 s; ≤ 2 false alarms per hour | 2 machines, 84 sessions: deployed hybrid 23/48 onsets, 23 s median lead (memory leaks 7/7 at 41 s), 1.2 false alarms/h; on an unseen machine 4/8 with 0 false alarms/h. XGBoost 27/48, 39 s, 1.9/h when the machine is in training, but 1/8 on an unseen machine (partly met: lead time below 30 s) |
-| NFR-5 | Diagnosis quality | Root-cause macro-F1 ≥ 0.80 on unseen sessions; conformal coverage ≥ 90% | 84 sessions, 2 machines: 0.988 (XGBoost, session-grouped); LAC coverage 89.5% ± 3.0%. On an unseen machine 0.52-0.83 (not met across machines) |
+| NFR-4 | Prediction quality | Early warning PR-AUC clearly above the threshold-rule baseline; median lead time ≥ 30 s; ≤ 2 false alarms per hour | 2 machines, 93 sessions: deployed hybrid 23/51 onsets, 23 s median lead (memory leaks 7/7 at 41 s), 1.1 false alarms/h; on an unseen machine 4/8 with 0 false alarms/h. XGBoost 29/51, 35 s, 2.0/h when the machine is in training, but 0/8 on an unseen machine (partly met: hybrid lead time below 30 s) |
+| NFR-5 | Diagnosis quality | Root-cause macro-F1 ≥ 0.80 on unseen sessions; conformal coverage ≥ 90% | 93 sessions, 2 machines: 0.988 (XGBoost, session-grouped; hidden mining tab 100%, heavy tab 99%); LAC coverage 88.5% ± 3.2%. On an unseen machine 0.68-0.94 and unstable (not met across machines) |
 | NFR-6 | Explainability | Every incident carries its top contributing factors in plain language | done (SHAP top-6) |
 | NFR-7 | Security | Passwords bcrypt-hashed; agent requests HMAC-signed; commands Ed25519-signed, single-use, expiring; protected processes cannot be targeted | done; 19 automated tests (server API, signing, action executor) |
 | NFR-8 | Privacy | Telemetry stays on the PC; only summaries (state, risk, cause, top processes) go to the cloud | done |

@@ -1,152 +1,212 @@
 {
   "split_by": "machine",
   "machines": {
-    "karthik": 60,
+    "karthik": 69,
     "laptop2": 24
   },
   "held_out": {
     "karthik": {
       "root_cause": {
-        "all": {
+        "with machine levels": {
           "transfer": {
-            "macro_f1": 0.5177508777158145,
-            "accuracy": 0.37753981328940145,
-            "n_test": 3642,
+            "macro_f1": 0.5076668127267294,
+            "accuracy": 0.3274714828897338,
+            "n_test": 4208,
             "per_class_f1": {
-              "app_crash": 0.994,
-              "cpu_runaway": 0.992,
+              "app_crash": 0.991,
+              "cpu_runaway": 0.939,
               "disk_bottleneck": 1.0,
               "memory_leak": 0.978,
-              "normal": 0.001,
+              "normal": 0.005,
               "normal_heavy": 0.0,
-              "resource_leak": 0.177,
+              "resource_leak": 0.148,
               "suspicious": 0.0
             }
           },
           "within": {
-            "macro_f1": 0.9798954985546441,
-            "accuracy": 0.9846238330587589
+            "macro_f1": 0.9742851605040577,
+            "accuracy": 0.9767110266159695
           }
         },
         "relative": {
           "transfer": {
-            "macro_f1": 0.6884041292843277,
-            "accuracy": 0.8319604612850082,
-            "n_test": 3642,
+            "macro_f1": 0.6409486230502626,
+            "accuracy": 0.7442965779467681,
+            "n_test": 4208,
             "per_class_f1": {
-              "app_crash": 0.992,
-              "cpu_runaway": 0.914,
-              "disk_bottleneck": 0.986,
-              "memory_leak": 0.776,
-              "normal": 0.883,
+              "app_crash": 1.0,
+              "cpu_runaway": 0.879,
+              "disk_bottleneck": 0.978,
+              "memory_leak": 0.448,
+              "normal": 0.88,
               "normal_heavy": 0.0,
-              "resource_leak": 0.957,
+              "resource_leak": 0.943,
               "suspicious": 0.0
             }
           },
           "within": {
-            "macro_f1": 0.9811214536544237,
-            "accuracy": 0.9887424492037342
+            "macro_f1": 0.9714646571563716,
+            "accuracy": 0.9786121673003803
+          }
+        },
+        "normalised": {
+          "transfer": {
+            "macro_f1": 0.6778110508582376,
+            "accuracy": 0.8098859315589354,
+            "n_test": 4208,
+            "per_class_f1": {
+              "app_crash": 1.0,
+              "cpu_runaway": 0.896,
+              "disk_bottleneck": 1.0,
+              "memory_leak": 0.692,
+              "normal": 0.894,
+              "normal_heavy": 0.0,
+              "resource_leak": 0.941,
+              "suspicious": 0.0
+            }
+          },
+          "within": {
+            "macro_f1": 0.9746612034516955,
+            "accuracy": 0.9771863117870723
           }
         }
       },
       "early_warning": {
-        "all": {
+        "with machine levels": {
           "threshold": 0.4,
           "model": {
-            "pr_auc": 0.42815110315515753,
-            "onsets_warned": "9/40",
-            "median_lead_s": 49.0,
-            "false_alarms_per_h": 0.6454504706409682,
-            "alarm_time_share": 0.00470640968175706
+            "pr_auc": 0.4036986692612303,
+            "onsets_warned": "8/43",
+            "median_lead_s": 41.5,
+            "false_alarms_per_h": 0.41538461538461535,
+            "alarm_time_share": 0.0028846153846153848
           },
           "static_rule": {
-            "pr_auc": 0.4060325915713317,
-            "onsets_warned": "17/40",
+            "pr_auc": 0.4090365024271103,
+            "onsets_warned": "17/43",
             "median_lead_s": 21.0,
-            "false_alarms_per_h": 1.6136261766024205,
-            "alarm_time_share": 0.018377409233527566
+            "false_alarms_per_h": 1.3846153846153846,
+            "alarm_time_share": 0.015769230769230768
           },
-          "pr_auc_check": 0.42815110315515753
+          "pr_auc_check": 0.4036986692612303
         },
         "relative": {
-          "threshold": 0.3,
+          "threshold": 0.35,
           "model": {
-            "pr_auc": 0.3430234134856304,
-            "onsets_warned": "20/40",
-            "median_lead_s": 50.0,
-            "false_alarms_per_h": 14.522635589421785,
-            "alarm_time_share": 0.09188704616763783
+            "pr_auc": 0.3457210872050976,
+            "onsets_warned": "9/43",
+            "median_lead_s": 49.0,
+            "false_alarms_per_h": 1.2461538461538462,
+            "alarm_time_share": 0.006346153846153846
           },
           "static_rule": {
-            "pr_auc": 0.4060325915713317,
-            "onsets_warned": "17/40",
+            "pr_auc": 0.4090365024271103,
+            "onsets_warned": "17/43",
             "median_lead_s": 21.0,
-            "false_alarms_per_h": 1.6136261766024205,
-            "alarm_time_share": 0.018377409233527566
+            "false_alarms_per_h": 1.3846153846153846,
+            "alarm_time_share": 0.015769230769230768
           },
-          "pr_auc_check": 0.3430234134856304
+          "pr_auc_check": 0.3457210872050976
+        },
+        "normalised": {
+          "threshold": 0.65,
+          "model": {
+            "pr_auc": 0.40290179338234094,
+            "onsets_warned": "2/43",
+            "median_lead_s": 44.0,
+            "false_alarms_per_h": 0.0,
+            "alarm_time_share": 0.0
+          },
+          "static_rule": {
+            "pr_auc": 0.4090365024271103,
+            "onsets_warned": "17/43",
+            "median_lead_s": 21.0,
+            "false_alarms_per_h": 1.3846153846153846,
+            "alarm_time_share": 0.015769230769230768
+          },
+          "pr_auc_check": 0.40290179338234094
         }
       },
       "hybrid": {
-        "onsets_warned": "19/40",
+        "onsets_warned": "19/43",
         "median_lead_s": 23.0,
-        "false_alarms_per_h": 2.0977140295831465,
-        "alarm_time_share": 0.014791573285522188
+        "false_alarms_per_h": 1.8,
+        "alarm_time_share": 0.012692307692307692
       }
     },
     "laptop2": {
       "root_cause": {
-        "all": {
+        "with machine levels": {
           "transfer": {
-            "macro_f1": 0.8245716538486693,
-            "accuracy": 0.8820078226857888,
+            "macro_f1": 0.7492338969521172,
+            "accuracy": 0.8500651890482399,
             "n_test": 1534,
             "per_class_f1": {
               "app_crash": 1.0,
-              "cpu_runaway": 0.963,
-              "disk_bottleneck": 1.0,
-              "memory_leak": 0.047,
-              "normal": 0.895,
-              "normal_heavy": 0.857,
-              "resource_leak": 0.996,
-              "suspicious": 0.839
+              "cpu_runaway": 0.8,
+              "disk_bottleneck": 0.242,
+              "memory_leak": 0.722,
+              "normal": 0.954,
+              "normal_heavy": 0.588,
+              "resource_leak": 1.0,
+              "suspicious": 0.688
             }
           },
           "within": {
-            "macro_f1": 0.9507012864794255,
-            "accuracy": 0.9647979139504563
+            "macro_f1": 0.9484327638576331,
+            "accuracy": 0.9628422425032594
           }
         },
         "relative": {
           "transfer": {
-            "macro_f1": 0.6817998667942731,
-            "accuracy": 0.8409387222946545,
+            "macro_f1": 0.668585098138013,
+            "accuracy": 0.8324641460234681,
             "n_test": 1534,
             "per_class_f1": {
               "app_crash": 1.0,
-              "cpu_runaway": 0.992,
-              "disk_bottleneck": 0.977,
+              "cpu_runaway": 0.957,
+              "disk_bottleneck": 0.981,
               "memory_leak": 0.0,
-              "normal": 0.978,
-              "normal_heavy": 0.512,
-              "resource_leak": 0.996,
+              "normal": 0.99,
+              "normal_heavy": 0.492,
+              "resource_leak": 0.93,
               "suspicious": 0.0
             }
           },
           "within": {
-            "macro_f1": 0.9370551470383015,
-            "accuracy": 0.9582790091264668
+            "macro_f1": 0.9393189509307853,
+            "accuracy": 0.9595827900912647
+          }
+        },
+        "normalised": {
+          "transfer": {
+            "macro_f1": 0.7476188337835166,
+            "accuracy": 0.8513689700130378,
+            "n_test": 1534,
+            "per_class_f1": {
+              "app_crash": 1.0,
+              "cpu_runaway": 0.811,
+              "disk_bottleneck": 0.228,
+              "memory_leak": 0.722,
+              "normal": 0.957,
+              "normal_heavy": 0.585,
+              "resource_leak": 1.0,
+              "suspicious": 0.679
+            }
+          },
+          "within": {
+            "macro_f1": 0.9529353178099333,
+            "accuracy": 0.9687092568448501
           }
         }
       },
       "early_warning": {
-        "all": {
-          "threshold": 0.8,
+        "with machine levels": {
+          "threshold": 0.65,
           "model": {
-            "pr_auc": 0.3279942328766898,
-            "onsets_warned": "1/8",
-            "median_lead_s": 15.0,
+            "pr_auc": 0.3762478966628688,
+            "onsets_warned": "2/8",
+            "median_lead_s": 21.5,
             "false_alarms_per_h": 0.0,
             "alarm_time_share": 0.0
           },
@@ -157,16 +217,16 @@
             "false_alarms_per_h": 0.6132879045996593,
             "alarm_time_share": 0.02668938103350369
           },
-          "pr_auc_check": 0.3279942328766898
+          "pr_auc_check": 0.3762478966628688
         },
         "relative": {
-          "threshold": 0.65,
+          "threshold": 0.85,
           "model": {
-            "pr_auc": 0.4788636953216257,
+            "pr_auc": 0.4792828202868038,
             "onsets_warned": "3/8",
-            "median_lead_s": 48.0,
-            "false_alarms_per_h": 0.20442930153321975,
-            "alarm_time_share": 0.0005678591709256105
+            "median_lead_s": 25.0,
+            "false_alarms_per_h": 0.0,
+            "alarm_time_share": 0.0
           },
           "static_rule": {
             "pr_auc": 0.30495314006019414,
@@ -175,7 +235,25 @@
             "false_alarms_per_h": 0.6132879045996593,
             "alarm_time_share": 0.02668938103350369
           },
-          "pr_auc_check": 0.4788636953216257
+          "pr_auc_check": 0.4792828202868038
+        },
+        "normalised": {
+          "threshold": 0.8,
+          "model": {
+            "pr_auc": 0.3695056331025433,
+            "onsets_warned": "0/8",
+            "median_lead_s": null,
+            "false_alarms_per_h": 0.0,
+            "alarm_time_share": 0.0
+          },
+          "static_rule": {
+            "pr_auc": 0.30495314006019414,
+            "onsets_warned": "5/8",
+            "median_lead_s": 8.0,
+            "false_alarms_per_h": 0.6132879045996593,
+            "alarm_time_share": 0.02668938103350369
+          },
+          "pr_auc_check": 0.3695056331025433
         }
       },
       "hybrid": {

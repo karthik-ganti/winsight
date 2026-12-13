@@ -23,7 +23,7 @@ web/        PWA dashboard: live status, incident timeline, actions           (Re
 |---|---|---|
 | `system` | 1 s | CPU %, processor performance %, run-queue length, context switches, memory %, available, committed, pages/s, page faults/s, disk throughput/IOPS/busy %/queue/latency, free space, network, foreground PID, user idle time, agent overhead |
 | `proc_summary` | 2 s | process / thread / handle totals, total private bytes, starts and exits |
-| `processes` | 2 s | top-K processes by CPU, private memory, handles, I/O (union) |
+| `processes` | 2 s | top-K processes by CPU, private memory, handles, I/O (union); browser sub-process role (tab, extension, GPU, network, ...) read from the command line |
 | `proc_events` | 2 s | process start (exe, command line, parent) and exit |
 | `events` | 5 s | System and Application event log records (provider, ID, level, message) |
 | `probe` | 2 s | responsiveness probe: compute, I/O+fsync, 32 MiB alloc, process spawn latency |
@@ -161,6 +161,47 @@ machine; more sessions and a third machine; per-process I/O totals instead of to
 trend detector for disk-space and handle exhaustion. The event-level trade-off curve is in
 `reports/figures/ew_tradeoff_h60.png`.
 
+### Machine-normalised features and browser tabs (13 Dec 2026: 93 sessions, 10,662 windows)
+
+Changes: memory features as a share of physical RAM (commit / RAM, available / RAM, private bytes of
+the top and of all processes / RAM); absolute count and size levels (process, thread and handle
+totals, MB, top-process I/O) are no longer model inputs, only their deviation from the machine's own
+recent normal and their trends; browser sub-process roles; three browser features (browser CPU
+share, top CPU process is a tab, top CPU process belongs to the foreground app); 9 new sessions on
+laptop 1 (3 × hidden mining tab, 3 × heavy foreground tab, 3 × normal). Tables:
+`reports/baselines.md` (per-fault table), `reports/cross_machine.md`.
+
+* **Browser tabs are diagnosed.** During the faults the top CPU process was a browser tab 86-93% of
+  the time; the decisive difference is whether it belongs to the window the user is looking at
+  (heavy tab: 93%, hidden mining tab: 0%). Out of fold: hidden mining tab → `suspicious` 100% of
+  windows, heavy foreground tab → `normal_heavy` 99.1%. The mining tab never slowed the machine (no
+  incident, so early warning has nothing to warn about: it is a diagnosis case); the heavy tab
+  caused 3 incidents. The PWA shows the role ("Edge tab", "Chrome extension") next to the process.
+* **Pooled results** (both machines, session-grouped CV): root cause macro-F1 XGBoost 0.988,
+  LSTM 0.988, TCN 0.987; LAC coverage 88.5% ± 3.2%. Early warning with the deployed 2-window rule:
+  XGBoost 29/51 onsets, 35 s lead, 2.0 false alarms/h; logistic regression 31/51, 27 s, 1.8/h;
+  hybrid 23/51, 23 s, 1.1/h; static rule 22/51, 18 s, 1.1/h. LSTM/TCN 34-35/51 but 3.5-4.3 false
+  alarms/h.
+* **RAM-relative memory fixed the leak transfer** (laptop 1 → 2, memory_leak F1 0.05 → 0.82, macro-F1
+  0.94 on the 84 original sessions; laptop 2 → 1: 0.52 → 0.71).
+* **But single-machine transfer is unstable.** Adding the 3 new *normal* sessions to laptop 1 drops
+  laptop 1 → 2 from 0.94 to 0.71-0.75 (disk_bottleneck F1 1.00 → 0.23); the browser sessions and
+  features themselves do not (0.945 with them, without the 3 normal sessions). SHAP shows why: the
+  model separates "normal" from "disk" partly by the machine's resting levels (commit 79% on laptop
+  1 vs 52% on laptop 2, idle CPU 18% vs 5%, absolute disk throughput), and laptop 2's disk faults sit
+  outside laptop 1's normal range. Removing those level features only moves the errors (disk
+  recovers, memory leak and suspicious drop to F1 0), and choosing features by the score on the
+  held-out laptop would be tuning on the test set, so the deployed set is unchanged. Training on a
+  few normal-only sessions from the new machine does not help either (laptop 2: 0.75 → 0.68-0.80;
+  laptop 1: 0.68 → 0.32-0.37): the model learns "looks like this machine = normal".
+* **Conclusion.** With one training machine, a root-cause model cannot learn which levels are
+  machine-specific; within-machine accuracy stays 0.95-0.98. For a new PC: use the hybrid detector
+  for early warning (no training), record a short fault campaign on it, or train on several
+  machines. This is the main limitation reported in the thesis.
+
+Next steps: a third (and fourth) machine; browser faults on laptop 2; per-process I/O totals instead
+of top-K statistics; a trend detector for disk-space and handle exhaustion.
+
 ## 4. Root-cause classes
 
 | Injector fault | Root-cause label | Notes |
@@ -173,6 +214,8 @@ trend detector for disk-space and handle exhaustion. The event-level trade-off c
 | `heavy_workload`, `mark normal_heavy` | `normal_heavy` | **legitimate** load; it must not be flagged as a fault |
 | `none` | `normal` | negative sessions |
 | `suspicious_sim` | `suspicious` | harmless simulation: hidden `pythonw` script in %TEMP%, duty-cycled CPU, beacons to a closed localhost port |
+| `browser_miner_sim` | `suspicious` | harmless simulation of a hidden mining tab: a minimised Edge window (temporary profile) runs a duty-cycled JavaScript hashing loop in Web Workers, page served from 127.0.0.1 |
+| `browser_heavy` | `normal_heavy` | the same page in a foreground window the user is looking at (legitimate heavy web app) |
 
 The diagnosis outputs **uncertain** when calibrated confidence is below a
 threshold, or when the conformal prediction set has more than one class.
