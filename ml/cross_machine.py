@@ -100,7 +100,7 @@ def early_warning_transfer(win: pd.DataFrame, onsets: pd.DataFrame, cols: list[s
     p = m.predict_proba(Xte)[:, 1]
     on_te = onsets[onsets.machine_id == held]
     r = ew_metrics(dte, y[tem], p, thr, on_te, horizon, persist=ALARM_PERSIST)
-    static = np.nanmax(np.c_[dte.m__cpu_pct__last, dte.m__mem_pct__last, dte.m__disk_busy_pct__last], axis=1) / 100
+    static = np.nan_to_num(np.nanmax(np.c_[dte.m__cpu_pct__last, dte.m__mem_pct__last, dte.m__disk_busy_pct__last], axis=1) / 100)
     rs = ew_metrics(dte, y[tem], static, 0.9, on_te, horizon, persist=ALARM_PERSIST)
     keep = ("pr_auc", "onsets_warned", "median_lead_s", "false_alarms_per_h", "alarm_time_share")
     return {"threshold": thr, "model": {k: r[k] for k in keep}, "static_rule": {k: rs[k] for k in keep},

@@ -179,8 +179,8 @@ the response to its heartbeat.
 | NFR-1 | Overhead | Agent CPU ≤ 2% average on a 16-thread laptop | 0.17% (collect only), 0.49% (with live inference) |
 | NFR-2 | Overhead | Agent RAM ≤ 150 MB collect-only; ≤ 400 MB with live ML | 44 MB; about 285 MB peak (built-in TreeSHAP instead of the shap package) |
 | NFR-3 | Latency | One live assessment (with explanation) ≤ 500 ms | 130–200 ms |
-| NFR-4 | Prediction quality | Early warning PR-AUC clearly above the threshold-rule baseline; median lead time ≥ 30 s; ≤ 2 false alarms per hour | 60 sessions: ML PR-AUC 0.46-0.53 vs 0.41 threshold, but no ML model beats the rule within the budget. Deployed hybrid: 19/40 onsets, 23 s median lead (memory leaks 7/7 at 41 s), 2.1 false alarms/h (partly met) |
-| NFR-5 | Diagnosis quality | Root-cause macro-F1 ≥ 0.80 on unseen sessions; conformal coverage ≥ 90% | 60 sessions: 0.980 (XGBoost), 0.986 (LSTM); LAC coverage 90.4% |
+| NFR-4 | Prediction quality | Early warning PR-AUC clearly above the threshold-rule baseline; median lead time ≥ 30 s; ≤ 2 false alarms per hour | 2 machines, 84 sessions: deployed hybrid 23/48 onsets, 23 s median lead (memory leaks 7/7 at 41 s), 1.2 false alarms/h; on an unseen machine 4/8 with 0 false alarms/h. XGBoost 27/48, 39 s, 1.9/h when the machine is in training, but 1/8 on an unseen machine (partly met: lead time below 30 s) |
+| NFR-5 | Diagnosis quality | Root-cause macro-F1 ≥ 0.80 on unseen sessions; conformal coverage ≥ 90% | 84 sessions, 2 machines: 0.988 (XGBoost, session-grouped); LAC coverage 89.5% ± 3.0%. On an unseen machine 0.52-0.83 (not met across machines) |
 | NFR-6 | Explainability | Every incident carries its top contributing factors in plain language | done (SHAP top-6) |
 | NFR-7 | Security | Passwords bcrypt-hashed; agent requests HMAC-signed; commands Ed25519-signed, single-use, expiring; protected processes cannot be targeted | done; 19 automated tests (server API, signing, action executor) |
 | NFR-8 | Privacy | Telemetry stays on the PC; only summaries (state, risk, cause, top processes) go to the cloud | done |

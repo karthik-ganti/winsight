@@ -119,10 +119,47 @@ session-grouped folds.
   nevertheless the second most important early-warning feature. Process I/O features should be
   computed from all processes, not only the top-K.
 
-Next steps for early warning: a second physical machine (data collection running) for a real
-leave-one-machine-out test, per-process I/O totals instead of top-K statistics, and a trend
-detector for disk-space and handle exhaustion. The event-level trade-off curve (onsets warned vs
-false alarms per hour) is in `reports/figures/ew_tradeoff_h60.png`.
+### Results on two machines (13 Dec 2026: 84 sessions, 9774 windows)
+
+Second machine: a 12-thread laptop with 7.6 GB RAM and a large page file (laptop 1: 16 threads),
+24 sessions (3 per fault type) plus about 2 h of ordinary use. Full tables:
+`reports/cross_machine.md` (leave-one-machine-out) and `reports/baselines.md` (both machines pooled).
+
+* **Two labeling fixes found by the new data.** (1) The laptop slept for about 17 h of the 23 h
+  recording; windows are now used only if at least 80% of their seconds have samples (12,464 empty
+  windows dropped). (2) The probe slows down while Windows suspends and resumes; slowdowns within
+  30 s before or 60 s after a sampling gap of 10 s or more are no longer counted as incidents. This
+  removed 7 false "incidents" on laptop 2 and changed nothing on laptop 1 (still 40 onsets).
+* **Root cause does not transfer well across machines.** Within-machine macro-F1 is 0.95-0.98, but
+  trained on one laptop and tested on the other it falls to 0.83 (laptop 1 → 2) and 0.52
+  (laptop 2 → 1; deviation-from-normal features: 0.68 both ways). Two concrete reasons: (a) memory
+  leaks filled RAM to 96-97% on both machines, but laptop 2's large page file kept commit charge at
+  62-64% (laptop 1: 92-96%), so a model that learned "high commit = leak" misses leaks there
+  (memory_leak F1 0.05); (b) 24 sessions from laptop 2 are too few to learn normal, heavy and
+  suspicious activity (F1 0 when tested on laptop 1). The earlier cross-run test on one PC (0.94-0.99)
+  overstated transfer.
+* **Early warning on the unseen laptop 2** (8 incident onsets: 3 CPU, 3 disk, 1 resource leak, 1
+  during ordinary use): hybrid 4/8 with 0.0 false alarms/h, static 90% rule 5/8 at 0.6/h, XGBoost
+  trained on laptop 1 only 1/8 (3/8 with deviation features). On laptop 1 as the unseen machine
+  XGBoost warns 9/40 vs hybrid 19/40. The memory-trend detector had nothing to detect on laptop 2:
+  no leak there caused a slowdown or commit exhaustion.
+* **With both machines in training** (session-grouped CV, deployed 2-window rule, ≤ 2 false
+  alarms/h): XGBoost 27/48 onsets, 39 s median lead, 1.9 false alarms/h; hybrid 23/48, 23 s, 1.2/h;
+  static rule 22/48, 18 s, 1.2/h. LSTM and TCN (GPU) warn 32-33/48 at 44 s lead but cannot reach the
+  budget (3.4-3.5 false alarms/h). Root cause pooled: macro-F1 XGBoost 0.988, LSTM 0.991, TCN 0.983
+  (fusion again helps: LSTM M 0.85 → M+P 0.97 → M+P+E 0.99), LAC coverage 89.5% ± 3.0%, deletion
+  test top-3 drop 0.78 vs 0.004 random.
+* **Conclusion.** ML early warning only helps on machines whose own data is in the training set;
+  on a new machine it is worse than a static threshold. The hybrid detector needs no training, keeps
+  its accuracy and produced no false alarms on the new machine, so it is the right default for a
+  newly enrolled PC. Root-cause diagnosis also needs data from more machines, or features that are
+  normalised to the machine (RAM-relative memory, page-file-aware commit).
+
+Next steps: make the memory signals machine-relative (RAM in use and commit both, as a share of
+their limits) and add a RAM-pressure trend next to the commit trend; scale injected leaks to the
+machine; more sessions and a third machine; per-process I/O totals instead of top-K statistics; a
+trend detector for disk-space and handle exhaustion. The event-level trade-off curve is in
+`reports/figures/ew_tradeoff_h60.png`.
 
 ## 4. Root-cause classes
 

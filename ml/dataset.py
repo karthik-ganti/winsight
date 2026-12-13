@@ -57,6 +57,11 @@ SUSTAIN_S, SUSTAIN_FRAC = 11, 0.6
 # (allocation failures, "low on memory", event 2004) long before it causes paging
 # slowdowns, so exhaustion is an incident type of its own.
 EXHAUST_COMMIT_PCT = 93.0
+# A window is used only if this share of its seconds has a system sample (drops sleep/hibernate gaps).
+MIN_WINDOW_COVERAGE = 0.8
+# Sleep/resume makes the probe slow without any real fault: slowdowns this close to a sampling
+# gap (laptop asleep, agent paused) are not counted as incidents.
+GAP_MIN_S, GAP_GUARD_BEFORE_S, GAP_GUARD_AFTER_S = 10, 30, 60
 
 EVENT_IDS = {"crash": [1000, 1001, 1005], "hang": [1002], "exhaustion": [2004],
              "service_fail": [7031, 7034, 7023], "disk": [7, 11, 51, 129, 153]}
@@ -226,7 +231,16 @@ def label_degradation(tl: pd.DataFrame, base: dict[str, float]) -> pd.DataFrame:
         return (pd.Series(flags.astype(float), index=tl.index).rolling(
             SUSTAIN_S, center=True, min_periods=1).mean() >= SUSTAIN_FRAC).to_numpy()
 
-    tl["slow"] = sustain(raw).astype(int)
+    slow = sustain(raw)
+    missing = tl.cpu_pct.isna().to_numpy()
+    if missing.any():
+        guard = np.zeros(len(tl), dtype=bool)
+        edges = np.flatnonzero(np.diff(np.r_[0, missing.astype(int), 0]))
+        for a, b in zip(edges[::2], edges[1::2]):          # missing seconds [a, b)
+            if b - a >= GAP_MIN_S:
+                guard[max(0, a - GAP_GUARD_BEFORE_S):min(len(tl), b + GAP_GUARD_AFTER_S)] = True
+        slow &= ~guard
+    tl["slow"] = slow.astype(int)
     tl["exhausted"] = sustain((tl.commit_pct >= EXHAUST_COMMIT_PCT).fillna(False).to_numpy()).astype(int)
     # "degraded" = any incident (slowdown or exhaustion); it drives all prediction targets.
     tl["degraded"] = (tl.slow | tl.exhausted).astype(int)
@@ -385,7 +399,8 @@ def build_windows(tl: pd.DataFrame, run: dict, window: int, step: int) -> pd.Dat
     ends = sec[idx]
     at = tl.iloc[idx]
     df = window_features(tl, run, idx, window)
-    keep = (at.phase != "excluded").to_numpy()
+    covered = tl.cpu_pct.notna().rolling(window, min_periods=1).sum().to_numpy()[idx] / window
+    keep = (at.phase != "excluded").to_numpy() & (covered >= MIN_WINDOW_COVERAGE)
     df.insert(0, "t", ends)
     meta = {
         "machine_id": run["meta"].get("machine_id"), "run_id": run["meta"].get("run_id"),

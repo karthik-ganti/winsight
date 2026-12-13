@@ -1,38 +1,39 @@
 # Temporal deep models vs. feature-based baselines
 
-Generated 2026-12-12 10:58 on cuda, 25 epochs. Same samples, labels and session-grouped folds as `baselines.md`.
+Generated 2026-12-13 10:21 on cuda, 25 epochs. Same samples, labels and session-grouped folds as `baselines.md`.
 
 ## Early warning (horizon 60 s)
 
 | model [signals] | PR-AUC | ROC-AUC | F1 | onsets warned | median lead (s) | false alarms/h | train s |
 |---|---|---|---|---|---|---|---|
-| lstm[M] | 0.412 | 0.858 | 0.487 | 27/40 | 48 | 6.9 | 21.3 |
-| tcn[M] | 0.451 | 0.790 | 0.503 | 29/40 | 47 | 8.7 | 53.9 |
-| lstm[M+P] | 0.425 | 0.867 | 0.537 | 29/40 | 48 | 6.0 | 29.1 |
-| tcn[M+P] | 0.439 | 0.762 | 0.537 | 28/40 | 52 | 5.5 | 43.1 |
-| lstm[M+P+E] | 0.491 | 0.869 | 0.565 | 29/40 | 51 | 7.1 | 21.3 |
-| tcn[M+P+E] | 0.474 | 0.780 | 0.539 | 27/40 | 56 | 7.4 | 38.8 |
-| threshold_90pct (baseline) | 0.406 | 0.752 | 0.377 | 21/40 | 21 | 3.1 | - |
-| xgboost[M+P+E] (baseline) | 0.456 | 0.853 | 0.415 | 25/40 | 48 | 6.1 | 9.3 |
+| lstm[M] | 0.407 | 0.820 | 0.500 | 36/48 | 44 | 6.1 | 39.5 |
+| tcn[M] | 0.483 | 0.801 | 0.530 | 38/48 | 49 | 6.0 | 67.9 |
+| lstm[M+P] | 0.492 | 0.869 | 0.539 | 33/48 | 50 | 3.0 | 43.2 |
+| tcn[M+P] | 0.511 | 0.780 | 0.573 | 35/48 | 54 | 4.8 | 79.9 |
+| lstm[M+P+E] | 0.524 | 0.880 | 0.533 | 33/48 | 48 | 4.2 | 40.7 |
+| tcn[M+P+E] | 0.513 | 0.813 | 0.558 | 35/48 | 49 | 6.1 | 79.9 |
+| threshold_90pct (baseline) | 0.369 | 0.798 | 0.353 | 27/48 | 20 | 2.0 | - |
+| xgboost[M+P+E] (baseline) | 0.580 | 0.902 | 0.509 | 29/48 | 44 | 2.3 | 10.3 |
 
 **Deployed alarm rule** (2 consecutive high-risk windows, threshold tuned for <= 2 false alarms/h):
 
 | model @ threshold | onsets warned | median lead (s) | false alarms/h | healthy time in alarm |
 |---|---|---|---|---|
-| lstm[M+P+E] @ 0.50 (budget not reachable) | 27/40 | 46 | 5.0 | 4.5% |
-| tcn[M+P+E] @ 0.30 (budget not reachable) | 27/40 | 49 | 4.5 | 4.3% |
-| logreg[M+P+E] @ 0.40 (budget not reachable) (baseline) | 32/40 | 50 | 9.8 | 7.5% |
-| xgboost[M+P+E] @ 0.80 (baseline) | 11/40 | 32 | 1.6 | 0.9% |
-| threshold_90pct @ 0.90 (baseline) | 17/40 | 21 | 1.6 | 1.8% |
+| lstm[M+P+E] @ 0.45 (budget not reachable) | 32/48 | 44 | 3.4 | 3.1% |
+| tcn[M+P+E] @ 0.40 (budget not reachable) | 33/48 | 44 | 3.5 | 2.5% |
+| logreg[M+P+E] @ 0.70 (budget not reachable) (baseline) | 41/48 | 49 | 5.2 | 5.4% |
+| xgboost[M+P+E] @ 0.55 (baseline) | 27/48 | 39 | 1.9 | 1.3% |
+| threshold_90pct @ 0.90 (baseline) | 22/48 | 18 | 1.2 | 2.2% |
+| hybrid (headroom + memory trend) (baseline) | 23/48 | 23 | 1.2 | 0.8% |
 
 ## Root cause
 
 | model [signals] | macro-F1 | accuracy |
 |---|---|---|
-| lstm[M] | 0.835 | 0.869 |
-| tcn[M] | 0.853 | 0.880 |
-| lstm[M+P] | 0.961 | 0.964 |
-| tcn[M+P] | 0.944 | 0.946 |
-| lstm[M+P+E] | 0.986 | 0.988 |
-| tcn[M+P+E] | 0.972 | 0.977 |
-| xgboost[M+P+E] (baseline) | 0.980 | 0.985 |
+| lstm[M] | 0.852 | 0.892 |
+| tcn[M] | 0.831 | 0.877 |
+| lstm[M+P] | 0.965 | 0.968 |
+| tcn[M+P] | 0.964 | 0.966 |
+| lstm[M+P+E] | 0.991 | 0.993 |
+| tcn[M+P+E] | 0.983 | 0.987 |
+| xgboost[M+P+E] (baseline) | 0.988 | 0.991 |

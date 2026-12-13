@@ -114,8 +114,8 @@ def early_warning(win: pd.DataFrame, tl: pd.DataFrame, horizon: int, figdir: Pat
                "n_onsets": len(onsets), "models": {}}
 
     # Static-threshold baseline (what Perfmon/Zabbix-style alerting does).
-    thr_score = np.nanmax(np.c_[d["m__cpu_pct__last"], d["m__mem_pct__last"],
-                                d["m__disk_busy_pct__last"]], axis=1) / 100
+    thr_score = np.nan_to_num(np.nanmax(np.c_[d["m__cpu_pct__last"], d["m__mem_pct__last"],
+                                              d["m__disk_busy_pct__last"]], axis=1) / 100)
     results["models"]["threshold_90pct"] = ew_metrics(d, y, thr_score, 0.9, onsets, horizon)
     curves = {}
 
