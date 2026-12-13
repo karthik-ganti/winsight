@@ -270,6 +270,7 @@ def test_agent_download_hidden_served_or_linked(tmp_path):
     r = client.get("/download/agent")
     assert r.status_code == 200 and r.content == b"MZ-installer"
     assert "WinSight-Agent-Setup.exe" in r.headers["content-disposition"]
+    assert client.head("/download/agent").status_code == 200   # download managers ask for the size first
 
     settings.agent_download_url = "https://example.com/WinSight-Agent-Setup.exe"
     assert client.get("/api/config").json()["agent_download"] == settings.agent_download_url

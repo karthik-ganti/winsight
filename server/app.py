@@ -45,7 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def health():
         return {"ok": True}
 
-    @app.get("/download/agent", include_in_schema=False)
+    @app.api_route("/download/agent", methods=["GET", "HEAD"], include_in_schema=False)
     def download_agent():
         """The Windows installer (public: it holds no secrets; enrolling needs a code)."""
         path = settings.agent_installer_path
