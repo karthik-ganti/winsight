@@ -1,0 +1,57 @@
+"""A custom machine id must replace the hostname everywhere (borrowed PCs stay anonymous)."""
+import argparse
+
+import pytest
+
+from agent import autostart, cloud, main
+
+
+@pytest.fixture
+def host(monkeypatch):
+    monkeypatch.setattr(main.socket, "gethostname", lambda: "OWNER-PC")
+
+
+def test_machine_id_validation():
+    assert main.machine_id_arg("laptop2") == "laptop2"
+    for bad in ("", "a b", "../x", "x" * 41, "-lead"):
+        with pytest.raises(argparse.ArgumentTypeError):
+            main.machine_id_arg(bad)
+
+
+def test_reported_hostname(host):
+    assert main.reported_hostname("laptop2") == "laptop2"
+    assert main.reported_hostname("owner-pc") == "OWNER-PC"   # default id: real hostname kept
+    assert main.reported_hostname(None) == "OWNER-PC"
+
+
+def test_meta_hides_hostname(host):
+    meta = {r["key"]: r["value"] for r in main.machine_meta("laptop2", "run", {})}
+    assert meta["hostname"] == "laptop2"
+    assert "OWNER" not in str(meta)
+
+
+def test_enroll_sends_machine_id(host, monkeypatch, tmp_path):
+    sent = {}
+
+    class Resp:
+        status_code = 201
+        def json(self):
+            return {"device_id": "d1", "device_secret": "s", "command_public_key": "k"}
+
+    def post(url, json, timeout):
+        sent.update(json)
+        return Resp()
+
+    monkeypatch.setattr(cloud.requests, "post", post)
+    main.enroll_main(["--server", "https://x", "--code", "C", "--config", str(tmp_path / "c.json"),
+                      "--machine-id", "laptop2"])
+    assert sent["hostname"] == "laptop2"
+
+
+def test_install_passes_machine_id(tmp_path):
+    autostart.autostart_main(["install", "--no-start", "--machine-id", "laptop2",
+                              "--startup-dir", str(tmp_path)])
+    vbs = (tmp_path / autostart.LAUNCHER_NAME).read_text(encoding="utf-8")
+    assert "--machine-id laptop2" in vbs
+    autostart.autostart_main(["install", "--no-start", "--startup-dir", str(tmp_path)])
+    assert "--machine-id" not in (tmp_path / autostart.LAUNCHER_NAME).read_text(encoding="utf-8")

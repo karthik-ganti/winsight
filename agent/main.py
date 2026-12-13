@@ -6,12 +6,16 @@ Usage:
     python -m agent --machine-id laptop2 --out data/raw
     python -m agent enroll --server URL --code CODE   # connect to a WinSight server
     python -m agent install | uninstall | status     # start hidden at every logon
+
+A custom --machine-id (also for enroll and install) replaces the PC's hostname in everything
+the agent records or sends, so a borrowed PC never shows up under its owner's name.
 """
 import argparse
 import json
 import logging
 import os
 import platform
+import re
 import socket
 import threading
 import time
@@ -28,6 +32,20 @@ log = logging.getLogger("agent")
 
 def default_machine_id() -> str:
     return socket.gethostname().lower()
+
+
+def machine_id_arg(value: str) -> str:
+    """argparse type: the id becomes a folder name and a dashboard label."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", value):
+        raise argparse.ArgumentTypeError("use 1-40 letters, digits, '-' or '_'")
+    return value
+
+
+def reported_hostname(machine_id: str | None = None) -> str:
+    """Hostname to record or send: the real one, unless a custom machine id hides it."""
+    if machine_id and machine_id.lower() != default_machine_id():
+        return machine_id
+    return socket.gethostname()
 
 
 class Loop(threading.Thread):
@@ -66,7 +84,7 @@ def machine_meta(machine_id: str, run_id: str, cfg: dict) -> list[dict]:
         "machine_id": machine_id,
         "run_id": run_id,
         "agent_version": AGENT_VERSION,
-        "hostname": socket.gethostname(),
+        "hostname": reported_hostname(machine_id),
         "os": f"{platform.system()} {platform.release()} ({platform.version()})",
         "cpu": platform.processor(),
         "cpu_logical": psutil.cpu_count(),
@@ -85,8 +103,11 @@ def enroll_main(argv) -> None:
     ap.add_argument("--server", required=True, help="e.g. https://winsight.example.com")
     ap.add_argument("--code", required=True, help="enrollment code from the dashboard")
     ap.add_argument("--config", default=str(DEFAULT_CONFIG))
+    ap.add_argument("--machine-id", type=machine_id_arg, default=None,
+                    help="name shown on the dashboard instead of this PC's hostname")
     args = ap.parse_args(argv)
-    cfg = enroll(args.server, args.code, Path(args.config), AGENT_VERSION)
+    cfg = enroll(args.server, args.code, Path(args.config), AGENT_VERSION,
+                 hostname=reported_hostname(args.machine_id))
     print(f"enrolled as device {cfg['device_id']}; settings saved to {args.config}")
 
 
@@ -99,7 +120,7 @@ def main(argv=None) -> None:
         from .autostart import autostart_main
         return autostart_main(argv)
     ap = argparse.ArgumentParser(prog="agent", description="WinSight telemetry agent")
-    ap.add_argument("--machine-id", default=default_machine_id())
+    ap.add_argument("--machine-id", type=machine_id_arg, default=default_machine_id())
     ap.add_argument("--out", default="data/raw", help="output directory")
     ap.add_argument("--duration", type=float, default=None, help="seconds to run (default: until Ctrl+C)")
     ap.add_argument("--system-interval", type=float, default=1.0)

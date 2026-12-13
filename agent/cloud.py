@@ -17,9 +17,10 @@ log = logging.getLogger("agent.cloud")
 DEFAULT_CONFIG = Path("data") / "agent_cloud.json"
 
 
-def enroll(server: str, code: str, config_path: Path = DEFAULT_CONFIG, agent_version: str = "") -> dict:
+def enroll(server: str, code: str, config_path: Path = DEFAULT_CONFIG, agent_version: str = "",
+           hostname: str | None = None) -> dict:
     r = requests.post(f"{server.rstrip('/')}/api/agent/enroll", timeout=15, json={
-        "code": code, "hostname": socket.gethostname(),
+        "code": code, "hostname": hostname or socket.gethostname(),
         "os": f"{platform.system()} {platform.release()} ({platform.version()})",
         "agent_version": agent_version})
     if r.status_code != 201:

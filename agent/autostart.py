@@ -1,6 +1,6 @@
 """Start the agent hidden at every logon (per user, no admin rights needed).
 
-    python -m agent install [--retention-hours 72] [--no-actions]
+    python -m agent install [--retention-hours 72] [--no-actions] [--machine-id laptop2]
     python -m agent status
     python -m agent uninstall
 
@@ -17,6 +17,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+from .main import machine_id_arg
 
 PROJECT = Path(__file__).resolve().parent.parent
 LAUNCHER_NAME = "WinSight Agent.vbs"
@@ -36,7 +38,7 @@ def pythonw() -> str:
     return str(w if w.exists() else exe)
 
 
-def agent_args(retention_hours: float, no_actions: bool) -> list[str]:
+def agent_args(retention_hours: float, no_actions: bool, machine_id: str | None = None) -> list[str]:
     home = data_home()
     args = ["-m", "agent", "--quiet",
             "--out", str(home / "raw"),
@@ -46,6 +48,8 @@ def agent_args(retention_hours: float, no_actions: bool) -> list[str]:
             "--retention-hours", str(retention_hours)]
     if no_actions:
         args.append("--no-actions")
+    if machine_id:
+        args += ["--machine-id", machine_id]
     return args
 
 
@@ -74,6 +78,8 @@ def autostart_main(argv) -> None:
     ap.add_argument("command", choices=("install", "uninstall", "status"))
     ap.add_argument("--retention-hours", type=float, default=72)
     ap.add_argument("--no-actions", action="store_true", help="installed agent never runs remote actions")
+    ap.add_argument("--machine-id", type=machine_id_arg, default=None,
+                    help="name used instead of this PC's hostname (data folder, dashboard)")
     ap.add_argument("--no-start", action="store_true", help="install only, do not start now")
     ap.add_argument("--startup-dir", default=None, help=argparse.SUPPRESS)  # for tests
     args = ap.parse_args(argv)
@@ -83,7 +89,7 @@ def autostart_main(argv) -> None:
         if not (PROJECT / "models").exists():
             print("note: no trained models yet - the agent will run in collect-only mode")
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(launcher_script(agent_args(args.retention_hours, args.no_actions)), encoding="utf-8")
+        target.write_text(launcher_script(agent_args(args.retention_hours, args.no_actions, args.machine_id)), encoding="utf-8")
         print(f"installed: {target}")
         print(f"data and log: {data_home()}")
         if not args.no_start:

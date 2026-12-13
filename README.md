@@ -88,6 +88,14 @@ keeps 72 h of telemetry in `%LOCALAPPDATA%\WinSight`):
 python -m agent install      # also: status, uninstall
 ```
 
+On a borrowed PC, give it a neutral name; it then replaces the hostname in the recorded data, on the
+dashboard and in the data folder:
+
+```powershell
+python -m agent enroll --server https://<host> --code <CODE> --machine-id laptop2
+python -m agent install --machine-id laptop2
+```
+
 ## Tests
 
 ```powershell
