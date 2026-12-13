@@ -76,6 +76,7 @@ the response to its heartbeat.
 * Predict incidents 30–120 s ahead; classify the root cause; explain both.
 * Report "uncertain" instead of guessing when the evidence is ambiguous.
 * Show live status, incidents and explanations on a dashboard; send alerts.
+* Show the same on the PC itself in a desktop window that works without internet.
 * Let the owner run a small set of safe actions (suspend, resume, lower priority, end process)
   after explicit confirmation; verify whether the machine recovered.
 
@@ -129,6 +130,8 @@ the response to its heartbeat.
 | FR-A13 | Remember processes it suspended (across restarts) and report them in every heartbeat so they can be resumed or ended remotely. |
 | FR-A14 | Identify the role of browser sub-processes (tab, extension, GPU, network, ...) for Chromium browsers and Firefox, and show it with the process (e.g. "Edge tab"). |
 | FR-A15 | Install on Windows without Python or administrator rights (installer with privacy notice, opt-in remote actions, enrollment code, start at logon, clean uninstall). |
+| FR-A16 | Provide a local dashboard window on the PC that works without internet: live load, history, incidents with explanations, and pausing/resuming/ending a process with the same safety checks as remote actions. |
+| FR-A17 | Keep incidents that could not be sent (offline) on disk and send their latest state when the server is reachable again, also after a restart. |
 
 ### 3.2 Fault-injection lab
 | ID | Requirement |
@@ -198,10 +201,12 @@ the response to its heartbeat.
 ### 5.1 User interfaces
 PWA pages: Login/Register, Devices, Device detail, Incidents, Incident detail (with action
 dialog), Settings. Alerts in Telegram, e-mail and browser notifications.
+Desktop window (WinSight Dashboard, offline): Now, History, Incidents, Incident detail, action dialog.
 
 ### 5.2 Software interfaces
 * Windows: PDH, Event Log (`EvtQuery`), Win32 (foreground window, idle time, memory status).
-* Libraries: psutil, pywin32, pandas, scikit-learn, XGBoost, SHAP, PyTorch, FastAPI, SQLAlchemy.
+* Libraries: psutil, pywin32, pandas, scikit-learn, XGBoost, SHAP, PyTorch, FastAPI, SQLAlchemy,
+  pywebview (desktop window on the WebView2 runtime).
 * Telegram Bot API, SMTP.
 
 ### 5.3 Communication interfaces

@@ -20,6 +20,11 @@ WHAT IT SENDS TO YOUR DASHBOARD SERVER
 Only the account that connected this PC can see its data. Nothing is sold or shared.
 All traffic uses HTTPS. The agent never opens a port on this PC.
 
+WINSIGHT DASHBOARD ON THIS PC
+The WinSight Dashboard window (Start menu) shows the same information from the files on this PC.
+It works without internet and sends nothing. Pausing or ending a process there is your own
+action at this PC and is not affected by the remote-actions setting below.
+
 REMOTE ACTIONS (OFF UNLESS YOU TURN THEM ON)
 If you allow remote actions during setup, you can pause, resume or end a process on this PC from
 your dashboard. Each command is digitally signed by the server and checked by the agent; system

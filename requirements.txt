@@ -2,6 +2,9 @@
 psutil>=7.0
 pywin32>=306
 
+# Offline desktop dashboard (python -m desktop; uses the WebView2 runtime built into Windows)
+pywebview>=5.0
+
 # ML pipeline (training machine)
 numpy>=2.0
 pandas>=2.2

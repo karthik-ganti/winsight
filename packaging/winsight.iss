@@ -10,7 +10,7 @@
 ; A silent uninstall keeps the data in %LOCALAPPDATA%\WinSight.
 
 #define AppName "WinSight"
-#define AppVersion "0.5.0"
+#define AppVersion "0.6.0"
 #ifndef DefaultServer
   #define DefaultServer ""
 #endif
@@ -48,9 +48,15 @@ LicenseNotAccepted=I &do not agree
 Source: "..\build\dist\WinSight\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "privacy.txt"; DestDir: "{app}"; Flags: ignoreversion
 
+[Tasks]
+Name: "desktopicon"; Description: "Put a WinSight Dashboard shortcut on the desktop"
+
 [Icons]
 Name: "{userstartup}\WinSight Agent"; Filename: "{app}\WinSightAgent.exe"; Parameters: "{code:AgentParams}"; \
   Comment: "WinSight performance agent (runs in the background)"
+Name: "{userprograms}\WinSight\WinSight Dashboard"; Filename: "{app}\WinSightDashboard.exe"; \
+  Comment: "This PC's performance, incidents and explanations (works offline)"
+Name: "{userdesktop}\WinSight Dashboard"; Filename: "{app}\WinSightDashboard.exe"; Tasks: desktopicon
 Name: "{userprograms}\WinSight\Connect to dashboard"; Filename: "{app}\winsight.exe"; Parameters: "connect"
 Name: "{userprograms}\WinSight\Agent status"; Filename: "{cmd}"; \
   Parameters: "/k ""{app}\winsight.exe"" status"
@@ -60,10 +66,14 @@ Name: "{userprograms}\WinSight\Uninstall WinSight"; Filename: "{uninstallexe}"
 [Run]
 Filename: "{app}\WinSightAgent.exe"; Parameters: "{code:AgentParams}"; \
   Description: "Start the WinSight agent now"; Flags: nowait postinstall
+Filename: "{app}\WinSightDashboard.exe"; Description: "Open the WinSight Dashboard"; \
+  Flags: nowait postinstall skipifsilent unchecked
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WinSightAgent.exe"; Flags: runhidden; \
   RunOnceId: "StopAgent"
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WinSightDashboard.exe"; Flags: runhidden; \
+  RunOnceId: "StopDashboard"
 
 [Code]
 var
@@ -112,6 +122,8 @@ var
 begin
   // Upgrading: stop the running agent so its files can be replaced.
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM WinSightAgent.exe', '', SW_HIDE,
+       ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM WinSightDashboard.exe', '', SW_HIDE,
        ewWaitUntilTerminated, Code);
   Result := '';
 end;

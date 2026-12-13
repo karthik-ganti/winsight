@@ -30,3 +30,35 @@ def test_heartbeat_falls_back_to_latest_sample():
     assert hb["cpu_pct"] == 42.0 and abs(hb["commit_pct"] - 90.0) < 1e-9
     assert [p["name"] for p in hb["top_processes"]] == ["chrome"]  # only the newest sample
     assert hb["state"] == "ok" and hb["suspended"] == []
+
+
+class _FlakyClient:
+    def __init__(self):
+        self.online, self.sent = False, []
+
+    def incident(self, payload):
+        if not self.online:
+            raise ConnectionError("offline")
+        self.sent.append(payload)
+
+
+def test_offline_incidents_survive_restart_and_send_latest_state(tmp_path):
+    box = tmp_path / "outbox.json"
+    client = _FlakyClient()
+    loop = CloudLoop(client=client, live=None, executor=None, stop=threading.Event(),
+                     agent_version="t", outbox_file=box)
+    loop.submit_incident({"agent_incident_id": "a", "status": "open"})
+    loop.submit_incident({"agent_incident_id": "b", "status": "open"})
+    loop.submit_incident({"agent_incident_id": "a", "status": "resolved"})
+    loop._flush_incidents()  # offline: nothing lost
+    assert len(loop.outbox) == 3
+
+    restarted = CloudLoop(client=client, live=None, executor=None, stop=threading.Event(),
+                          agent_version="t", outbox_file=box)  # agent restarted while offline
+    client.online = True
+    restarted._flush_incidents()
+    assert client.sent == [{"agent_incident_id": "b", "status": "open"},
+                           {"agent_incident_id": "a", "status": "resolved"}]  # no stale "open" for a
+    assert restarted.outbox == [] and CloudLoop(client=client, live=None, executor=None,
+                                                stop=threading.Event(), agent_version="t",
+                                                outbox_file=box).outbox == []

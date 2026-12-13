@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+  <title>WinSight</title>
+  <style>
+/*STYLE*/
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <span class="brand">
+      <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1f5fbf"/>
+        <path d="M12 40 L24 28 L33 36 L52 17" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      WinSight <span class="small muted" style="font-weight:400">on this PC</span></span>
+    <nav id="nav">
+      <a href="#/now" data-tab="now">Now</a>
+      <a href="#/history" data-tab="history">History</a>
+      <a href="#/incidents" data-tab="incidents">Incidents</a>
+    </nav>
+  </header>
+  <div id="banner" hidden></div>
+  <main id="view" aria-live="polite"><p class="empty">Loading...</p></main>
+  <div id="modal" class="modal" hidden></div>
+  <div id="toast" class="toast" hidden></div>
+  <script>
+/*SCRIPT*/
+  </script>
+</body>
+</html>

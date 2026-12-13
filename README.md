@@ -103,11 +103,22 @@ rights, a privacy notice to accept, remote actions off unless ticked, then the e
 the dashboard (Devices > Add device). The agent starts at every logon; uninstall from Windows
 Settings > Apps. Unattended: `/VERYSILENT /SUPPRESSMSGBOXES /SERVER=https://<host> /CODE=<CODE>`.
 
+The installer also adds **WinSight Dashboard** (Start menu, optional desktop shortcut): a window
+that shows this PC's live load, history chart, incidents with their SHAP explanations, and lets the
+user pause, resume or end a process. It reads the agent's local files, so it works without internet
+and opens no network port. Incidents that happen offline are queued (`outbox.json`) and reach the
+phone dashboard once the PC is back online, even after a restart. From a checkout:
+
+```powershell
+pip install pywebview        # uses Windows' built-in WebView2 runtime
+python -m desktop            # or: python -m desktop --data data\raw
+```
+
 Build it (one-time setup in [packaging/build.ps1](packaging/build.ps1)):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Server https://<host>
-# -> build\installer\WinSight-Agent-Setup-0.5.0.exe (about 120 MB, includes the trained models)
+# -> build\installer\WinSight-Agent-Setup-0.6.0.exe (about 120 MB, includes the trained models)
 ```
 
 ## Tests

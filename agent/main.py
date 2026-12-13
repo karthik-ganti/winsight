@@ -27,7 +27,7 @@ from . import paths, sysinfo
 from .collectors import EventLogCollector, ProcessCollector, ResponsivenessProbe, SystemCollector
 from .storage import Storage
 
-AGENT_VERSION = "0.5.0"  # 0.2: resume probe; 0.3: live engine + cloud; 0.4: browser roles; 0.5: installer
+AGENT_VERSION = "0.6.0"  # 0.2: resume probe; 0.3: live engine + cloud; 0.4: browser roles; 0.5: installer; 0.6: offline dashboard + outbox
 log = logging.getLogger("agent")
 
 
@@ -265,7 +265,8 @@ def main(argv=None) -> None:
                      ) if live_loop else None
             executor = ActionExecutor(client.device_id, client.public_key,
                                       out_dir / "command_nonces.json", recovery_probe=probe)
-        cloud = CloudLoop(client, live_loop, executor, stop, AGENT_VERSION, snapshot=snapshot)
+        cloud = CloudLoop(client, live_loop, executor, stop, AGENT_VERSION, snapshot=snapshot,
+                          outbox_file=out_dir / "outbox.json")
         if live_loop:
             live_loop.on_incident = cloud.submit_incident
         extra.append(cloud)

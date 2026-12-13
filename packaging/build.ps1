@@ -5,7 +5,7 @@
 # One-time setup (a clean environment keeps PyTorch, SHAP and the server out of the installer;
 # use the same scikit-learn / XGBoost versions that trained models\):
 #   python -m venv .venv-build
-#   .venv-build\Scripts\pip install pyinstaller numpy pandas scikit-learn xgboost joblib psutil pywin32 requests cryptography
+#   .venv-build\Scripts\pip install pyinstaller numpy pandas scikit-learn xgboost joblib psutil pywin32 requests cryptography pywebview
 #   winget install JRSoftware.InnoSetup --scope user
 param([string]$Server = "")
 $ErrorActionPreference = "Stop"

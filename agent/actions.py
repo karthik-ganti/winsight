@@ -29,62 +29,27 @@ PROTECTED = {
     "dwm.exe", "explorer.exe", "fontdrvhost.exe", "sihost.exe", "taskhostw.exe", "ctfmon.exe",
     "conhost.exe", "msmpeng.exe", "nissrv.exe", "securityhealthservice.exe",
     "securityhealthsystray.exe", "smartscreen.exe", "audiodg.exe", "spoolsv.exe", "wudfhost.exe",
+    "winsightagent.exe", "winsight.exe", "winsightdashboard.exe",
 }
 
 
-class ActionExecutor:
-    def __init__(self, device_id: str, public_key_pem: str, state_file: Path,
-                 recovery_probe=None, settle_s: float = 15.0):
-        self.device_id = device_id
-        self.public_key = load_public_key(public_key_pem)
-        self.state_file = Path(state_file)
-        self.seen = set(json.loads(self.state_file.read_text())) if self.state_file.exists() else set()
-        # Processes we suspended stay listed (with Resume) even though they no longer use CPU.
-        self.suspended_file = self.state_file.with_name("suspended.json")
-        try:
-            self.suspended: dict[str, dict] = json.loads(self.suspended_file.read_text())
-        except (OSError, ValueError):
-            self.suspended = {}
-        self.recovery_probe = recovery_probe  # callable -> dict with "risk"/"cpu_pct"/"state"
-        self.settle_s = settle_s
+class ProcessActions:
+    """Suspend / resume / lower priority / end a process, with the safety checks of items 5-6
+    above. Used directly by the dashboard on the PC itself (the user is at the keyboard) and,
+    behind signature checks, by ActionExecutor for commands from the cloud.
+
+    Processes paused this way are listed in <state_dir>/suspended.json, shared by the agent and
+    the local dashboard, so either can show and resume them.
+    """
+
+    def __init__(self, state_dir: Path):
+        self.suspended_file = Path(state_dir) / "suspended.json"
         self.protected_pids = {os.getpid(), *[p.pid for p in psutil.Process().parents()]}
         try:
             self.user = psutil.Process().username()
         except psutil.Error:
             self.user = None
 
-    def handle(self, cmd: dict) -> dict:
-        payload, sig = cmd.get("payload") or {}, cmd.get("signature", "")
-        ok, why = self.check(payload, sig)
-        if not ok:
-            log.warning("rejected command %s: %s", payload.get("id"), why)
-            return {"status": "rejected", "detail": why}
-        self._remember(payload["nonce"])
-        before = self.recovery_probe() if self.recovery_probe else {}
-        try:
-            detail = self.execute(payload["action"], payload["target"])
-        except psutil.Error as exc:
-            return {"status": "failed", "detail": f"{type(exc).__name__}: {exc}"}
-        result = {"status": "succeeded", "detail": detail}
-        if self.recovery_probe and payload["action"] != "resume":
-            time.sleep(self.settle_s)
-            after = self.recovery_probe()
-            result["after"] = {"before": before, "after": after}
-            result["recovered"] = bool(after) and after.get("state") == "ok"
-        return result
-
-    def check(self, payload: dict, signature: str) -> tuple[bool, str]:
-        if not verify_command(self.public_key, payload, signature):
-            return False, "bad signature"
-        if payload.get("device_id") != self.device_id:
-            return False, "addressed to another device"
-        if payload.get("expires_at", 0) < time.time():
-            return False, "expired"
-        if payload.get("nonce") in self.seen:
-            return False, "replayed"
-        if payload.get("action") not in ALLOWED_ACTIONS:
-            return False, "action not allowed"
-        return self.check_target(payload.get("target") or {})
 
     def check_target(self, target: dict) -> tuple[bool, str]:
         pid = target.get("pid")
@@ -135,7 +100,16 @@ class ActionExecutor:
         return f"{action} applied to {root_name} (PID {root.pid})" + \
             (f" and {len(done) - 1} child process(es)" if len(done) > 1 else "")
 
+    @property
+    def suspended(self) -> dict[str, dict]:
+        """Read fresh each time: the agent and the local dashboard both update the file."""
+        try:
+            return json.loads(self.suspended_file.read_text())
+        except (OSError, ValueError):
+            return {}
+
     def _track(self, action: str, procs: list) -> None:
+        suspended = self.suspended
         for p in procs:
             key = str(p.pid)
             if action == "suspend":
@@ -145,33 +119,34 @@ class ActionExecutor:
                         role = browser_role(rec["name"], " ".join(p.cmdline()))
                         if role_label(rec["name"], role):
                             rec.update(role=role, role_label=role_label(rec["name"], role))
-                    self.suspended[key] = rec
+                    suspended[key] = rec
                 except psutil.Error:
                     pass
             elif action in ("resume", "terminate"):
-                self.suspended.pop(key, None)
-        self._save_suspended()
+                suspended.pop(key, None)
+        self._save_suspended(suspended)
 
     def suspended_list(self) -> list[dict]:
-        """Processes this agent suspended that still exist and are still the same program."""
-        alive = {}
-        for key, rec in self.suspended.items():
+        """Processes WinSight suspended that still exist and are still the same program."""
+        suspended, alive = self.suspended, {}
+        for key, rec in suspended.items():
             try:
                 p = psutil.Process(rec["pid"])
                 if abs(p.create_time() - rec["create_time"]) <= 2:
                     alive[key] = rec
             except (psutil.Error, KeyError, TypeError):
                 pass
-        if len(alive) != len(self.suspended):
-            self.suspended = alive
-            self._save_suspended()
+        if len(alive) != len(suspended):
+            self._save_suspended(alive)
         return [{k: r[k] for k in ("pid", "name", "create_time", "role", "role_label") if k in r}
                 for r in alive.values()]
 
-    def _save_suspended(self) -> None:
+    def _save_suspended(self, suspended: dict) -> None:
         try:
             self.suspended_file.parent.mkdir(parents=True, exist_ok=True)
-            self.suspended_file.write_text(json.dumps(self.suspended))
+            tmp = self.suspended_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(suspended))
+            tmp.replace(self.suspended_file)
         except OSError as exc:
             log.warning("could not save suspended list: %s", exc)
 
@@ -185,6 +160,51 @@ class ActionExecutor:
             p.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
         elif action == "terminate":
             p.terminate()
+
+
+class ActionExecutor(ProcessActions):
+    def __init__(self, device_id: str, public_key_pem: str, state_file: Path,
+                 recovery_probe=None, settle_s: float = 15.0):
+        super().__init__(Path(state_file).parent)
+        self.device_id = device_id
+        self.public_key = load_public_key(public_key_pem)
+        self.state_file = Path(state_file)
+        self.seen = set(json.loads(self.state_file.read_text())) if self.state_file.exists() else set()
+        self.recovery_probe = recovery_probe  # callable -> dict with "risk"/"cpu_pct"/"state"
+        self.settle_s = settle_s
+
+    def handle(self, cmd: dict) -> dict:
+        payload, sig = cmd.get("payload") or {}, cmd.get("signature", "")
+        ok, why = self.check(payload, sig)
+        if not ok:
+            log.warning("rejected command %s: %s", payload.get("id"), why)
+            return {"status": "rejected", "detail": why}
+        self._remember(payload["nonce"])
+        before = self.recovery_probe() if self.recovery_probe else {}
+        try:
+            detail = self.execute(payload["action"], payload["target"])
+        except psutil.Error as exc:
+            return {"status": "failed", "detail": f"{type(exc).__name__}: {exc}"}
+        result = {"status": "succeeded", "detail": detail}
+        if self.recovery_probe and payload["action"] != "resume":
+            time.sleep(self.settle_s)
+            after = self.recovery_probe()
+            result["after"] = {"before": before, "after": after}
+            result["recovered"] = bool(after) and after.get("state") == "ok"
+        return result
+
+    def check(self, payload: dict, signature: str) -> tuple[bool, str]:
+        if not verify_command(self.public_key, payload, signature):
+            return False, "bad signature"
+        if payload.get("device_id") != self.device_id:
+            return False, "addressed to another device"
+        if payload.get("expires_at", 0) < time.time():
+            return False, "expired"
+        if payload.get("nonce") in self.seen:
+            return False, "replayed"
+        if payload.get("action") not in ALLOWED_ACTIONS:
+            return False, "action not allowed"
+        return self.check_target(payload.get("target") or {})
 
     def _remember(self, nonce: str) -> None:
         self.seen.add(nonce)

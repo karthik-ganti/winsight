@@ -1,6 +1,7 @@
-# PyInstaller build of the WinSight agent: two programs sharing one folder.
-#   WinSightAgent.exe  background agent, no window (started at logon)
-#   winsight.exe       console tool: connect / enroll / status
+# PyInstaller build of WinSight: three programs sharing one folder.
+#   WinSightAgent.exe      background agent, no window (started at logon)
+#   winsight.exe           console tool: connect / enroll / status
+#   WinSightDashboard.exe  offline dashboard window for this PC (pywebview + WebView2)
 # Build with packaging\build.ps1 (uses the clean .venv-build environment).
 from pathlib import Path
 
@@ -31,12 +32,19 @@ common = dict(
         "shap", "torch", "matplotlib", "tkinter", "IPython", "jupyter", "notebook", "pytest",
         "fastapi", "uvicorn", "starlette", "sqlalchemy", "pywebpush", "server", "injector",
         "ml.train_baselines", "ml.train_temporal", "ml.cross_machine",
+        # pywebview uses Windows' WebView2 through WinForms; leave out the other GUI toolkits.
+        "PyQt5", "PyQt6", "PySide2", "PySide6", "qtpy", "gi", "cefpython3",
     ],
     noarchive=False,
 )
 
 agent_a = Analysis([str(ROOT / "packaging" / "winsight_agent.py")], **common)
 cli_a = Analysis([str(ROOT / "packaging" / "winsight_cli.py")], **common)
+# The dashboard page: its own files plus the phone dashboard's stylesheet, inlined at start-up.
+dash_a = Analysis([str(ROOT / "packaging" / "winsight_dashboard.py")],
+                  **{**common, "datas": common["datas"]
+                     + [(str(p), "desktop/ui") for p in (ROOT / "desktop" / "ui").glob("*.*")]
+                     + [(str(ROOT / "web" / "style.css"), "web")]})
 
 exe_kw = dict(debug=False, bootloader_ignore_signals=False, strip=False, upx=False,
               version=str(ROOT / "packaging" / "version_info.txt"))
@@ -44,7 +52,10 @@ agent_exe = EXE(PYZ(agent_a.pure), agent_a.scripts, [], exclude_binaries=True,
                 name="WinSightAgent", console=False, **exe_kw)
 cli_exe = EXE(PYZ(cli_a.pure), cli_a.scripts, [], exclude_binaries=True,
               name="winsight", console=True, **exe_kw)
+dash_exe = EXE(PYZ(dash_a.pure), dash_a.scripts, [], exclude_binaries=True,
+               name="WinSightDashboard", console=False, **exe_kw)
 
 COLLECT(agent_exe, agent_a.binaries, agent_a.datas,
         cli_exe, cli_a.binaries, cli_a.datas,
+        dash_exe, dash_a.binaries, dash_a.datas,
         strip=False, upx=False, name="WinSight")

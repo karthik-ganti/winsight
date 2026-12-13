@@ -1,7 +1,6 @@
 """Background loops for live inference and the cloud connection."""
 import json
 import logging
-import queue
 import threading
 import time
 from pathlib import Path
@@ -105,20 +104,44 @@ def pick_top(rows: list[dict], n: int = 6) -> list[dict]:
 class CloudLoop(threading.Thread):
     """Heartbeats, incident uploads (with retry) and remote command execution."""
 
+    OUTBOX_MAX = 500
+
     def __init__(self, client, live: LiveLoop | None, executor, stop: threading.Event,
-                 agent_version: str, interval: float = 15.0, snapshot: LatestSnapshot | None = None):
+                 agent_version: str, interval: float = 15.0, snapshot: LatestSnapshot | None = None,
+                 outbox_file: Path | None = None):
         super().__init__(name="cloud", daemon=True)
         self.client, self.live, self.executor, self.stop = client, live, executor, stop
         self.snapshot = snapshot
         self.agent_version, self.interval = agent_version, interval
-        self.outbox: queue.Queue = queue.Queue(maxsize=500)
+        # Incident updates not yet uploaded; kept on disk so an offline period survives a restart.
+        self.outbox_file = Path(outbox_file) if outbox_file else None
+        self._lock = threading.Lock()
+        self.outbox: list[dict] = self._load_outbox()
         self.connected = False
 
     def submit_incident(self, payload: dict) -> None:
+        with self._lock:
+            self.outbox.append(payload)
+            del self.outbox[:-self.OUTBOX_MAX]
+            self._save_outbox()
+
+    def _load_outbox(self) -> list[dict]:
+        if not self.outbox_file or not self.outbox_file.exists():
+            return []
         try:
-            self.outbox.put_nowait(payload)
-        except queue.Full:
-            pass
+            return json.loads(self.outbox_file.read_text(encoding="utf-8"))[-self.OUTBOX_MAX:]
+        except (OSError, ValueError):
+            return []
+
+    def _save_outbox(self) -> None:
+        if not self.outbox_file:
+            return
+        try:
+            tmp = self.outbox_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.outbox), encoding="utf-8")
+            tmp.replace(self.outbox_file)
+        except OSError as exc:
+            log.warning("could not save incident outbox: %s", exc)
 
     def run(self) -> None:
         while not self.stop.is_set():
@@ -149,16 +172,29 @@ class CloudLoop(threading.Thread):
         return hb
 
     def _flush_incidents(self) -> None:
-        pending = []
-        while not self.outbox.empty():
-            pending.append(self.outbox.get_nowait())
-        for i, p in enumerate(pending):
+        with self._lock:
+            pending = list(self.outbox)
+        if not pending:
+            return
+        # Only the latest state of each incident is sent: one that opened and resolved while
+        # offline arrives once as resolved instead of raising a stale alert.
+        latest: dict = {}
+        for p in pending:
+            key = p.get("agent_incident_id")
+            latest.pop(key, None)
+            latest[key] = p
+        sent = set()
+        for key, p in latest.items():
             try:
                 self.client.incident(p)
             except Exception:
-                for rest in pending[i:]:  # keep order; retry next round
-                    self.submit_incident(rest)
-                return
+                break  # still offline: keep the rest (in order) for the next round
+            sent.add(key)
+        with self._lock:
+            n = len(pending)  # updates submitted meanwhile (after the snapshot) are kept
+            self.outbox = [p for p in self.outbox[:n] if p.get("agent_incident_id") not in sent] \
+                + self.outbox[n:]
+            self._save_outbox()
 
     def _run_command(self, cmd: dict) -> None:
         cid = (cmd.get("payload") or {}).get("id")
