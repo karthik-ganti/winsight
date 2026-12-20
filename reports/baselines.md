@@ -1,42 +1,43 @@
 # Baseline results
 
-Generated 2026-12-13 12:57. Out-of-fold, folds grouped by session.
+Generated 2026-12-21 03:04. Out-of-fold, folds grouped by session.
 
-Dataset: 10662 windows, 93 sessions, machines: ['karthik', 'laptop2']
+Dataset: 15118 windows, 133 sessions, machines: ['karthik', 'laptop2', 'vm-c7i', 'vm-m7i']
 
 ## Early warning (horizon 60 s)
 
-9463 non-degraded windows, 7.8% positive, 51 degradation onsets, 5 folds.
+13430 non-degraded windows, 7.8% positive, 72 degradation onsets, 5 folds.
 
 | model [features] | PR-AUC | ROC-AUC | F1 | precision | recall | onsets warned | median lead (s) | false alarms/h |
 |---|---|---|---|---|---|---|---|---|
-| threshold_90pct | 0.370 | 0.799 | 0.324 | 0.473 | 0.247 | 27/51 | 20 | 1.8 |
-| xgboost[M] | 0.598 | 0.888 | 0.543 | 0.592 | 0.502 | 36/51 | 52 | 5.2 |
-| xgboost[M+P] | 0.614 | 0.893 | 0.549 | 0.611 | 0.498 | 36/51 | 42 | 4.5 |
-| logreg[M+P+E] | 0.494 | 0.844 | 0.530 | 0.430 | 0.692 | 42/51 | 56 | 10.0 |
-| random_forest[M+P+E] | 0.618 | 0.913 | 0.509 | 0.747 | 0.386 | 29/51 | 43 | 1.7 |
-| xgboost[M+P+E] | 0.602 | 0.895 | 0.549 | 0.607 | 0.501 | 37/51 | 43 | 4.9 |
+| threshold_90pct | 0.393 | 0.750 | 0.361 | 0.500 | 0.282 | 42/72 | 17 | 1.8 |
+| xgboost[M] | 0.541 | 0.867 | 0.497 | 0.545 | 0.457 | 49/72 | 40 | 4.5 |
+| xgboost[M+P] | 0.578 | 0.876 | 0.536 | 0.618 | 0.474 | 47/72 | 43 | 3.0 |
+| logreg[M+P+E] | 0.537 | 0.820 | 0.533 | 0.434 | 0.691 | 60/72 | 54 | 12.0 |
+| random_forest[M+P+E] | 0.583 | 0.896 | 0.476 | 0.758 | 0.347 | 38/72 | 38 | 1.7 |
+| xgboost[M+P+E] | 0.579 | 0.885 | 0.537 | 0.611 | 0.479 | 46/72 | 49 | 3.3 |
 
 **Onsets warned by root cause** (warned/total, median lead in s):
 
 | cause | threshold_90pct | logreg[M+P+E] | xgboost[M+P+E] |
 |---|---|---|---|
-| None | 1/6 (21) | 1/6 (57) | 1/6 (57) |
-| cpu_runaway | 9/11 (10) | 9/11 (33) | 8/11 (24) |
-| disk_bottleneck | 12/12 (33) | 12/12 (56) | 12/12 (56) |
-| memory_leak | 5/7 (26) | 7/7 (56) | 4/7 (37) |
-| normal_heavy | 0/11 (-) | 10/11 (56) | 10/11 (52) |
-| resource_leak | 0/1 (-) | 0/1 (-) | 0/1 (-) |
-| suspicious | 0/3 (-) | 3/3 (56) | 2/3 (34) |
+| None | 1/8 (21) | 2/8 (52) | 1/8 (57) |
+| cpu_runaway | 13/15 (10) | 13/15 (37) | 12/15 (22) |
+| disk_bottleneck | 17/17 (50) | 17/17 (54) | 15/17 (58) |
+| memory_leak | 6/8 (23) | 8/8 (56) | 4/8 (49) |
+| normal | 2/2 (34) | 2/2 (52) | 2/2 (42) |
+| normal_heavy | 3/16 (2) | 15/16 (56) | 10/16 (54) |
+| resource_leak | 0/3 (-) | 0/3 (-) | 0/3 (-) |
+| suspicious | 0/3 (-) | 3/3 (57) | 2/3 (29) |
 
 **Deployed alarm rule** (as in the live agent): alarm only after 2 consecutive high-risk windows; model thresholds tuned to warn as many onsets as possible within 2 false alarms/h (tuned on the same out-of-fold scores, so slightly optimistic).
 
 | model @ threshold | onsets warned | median lead (s) | false alarms/h | healthy time in alarm | precision | recall |
 |---|---|---|---|---|---|---|
-| logreg[M+P+E] @ 0.99 | 31/51 | 27 | 1.8 | 1.5% | 0.689 | 0.379 |
-| xgboost[M+P+E] @ 0.65 | 29/51 | 35 | 2.0 | 1.2% | 0.709 | 0.343 |
-| threshold_90pct @ 0.90 | 22/51 | 18 | 1.1 | 2.0% | 0.421 | 0.173 |
-| hybrid (headroom + memory trend) | 23/51 | 23 | 1.1 | 0.8% | 0.704 | 0.212 |
+| logreg[M+P+E] @ 0.99 | 39/72 | 30 | 1.6 | 0.9% | 0.746 | 0.319 |
+| xgboost[M+P+E] @ 0.70 | 39/72 | 33 | 1.7 | 1.1% | 0.716 | 0.336 |
+| threshold_90pct @ 0.90 | 35/72 | 16 | 1.3 | 2.1% | 0.460 | 0.208 |
+| hybrid (headroom + memory trend) | 35/72 | 23 | 1.0 | 0.7% | 0.742 | 0.232 |
 
 ![tradeoff](figures/ew_tradeoff_h60.png)
 
@@ -46,95 +47,96 @@ Sudden faults: CPU or disk busy >= 90% for most of the last 8 s. Gradual faults:
 
 | variant | onsets warned | median lead (s) | false alarms/h | healthy time in alarm |
 |---|---|---|---|---|
-| CPU headroom only | 6/51 | 8 | 0.2 | 0.0% |
-| disk headroom only | 10/51 | 23 | 0.6 | 0.2% |
-| memory trend only | 7/51 | 41 | 0.2 | 0.5% |
-| first design: queue/latency saturation + memory trend | 13/51 | 27 | 0.3 | 0.6% |
-| hybrid: headroom + memory trend | 23/51 | 23 | 1.1 | 0.8% |
+| CPU headroom only | 10/72 | 6 | 0.2 | 0.0% |
+| disk headroom only | 18/72 | 38 | 0.6 | 0.2% |
+| memory trend only | 7/72 | 41 | 0.2 | 0.4% |
+| first design: queue/latency saturation + memory trend | 20/72 | 37 | 0.5 | 0.6% |
+| hybrid: headroom + memory trend | 35/72 | 23 | 1.0 | 0.7% |
 
 Per cause (warned/total, median lead s):
 
 | cause | hybrid | static 90% rule |
 |---|---|---|
-| None | 1/6 (16) | 1/6 (16) |
-| cpu_runaway | 6/11 (8) | 7/11 (8) |
-| disk_bottleneck | 9/12 (23) | 9/12 (23) |
-| memory_leak | 7/7 (41) | 5/7 (21) |
-| normal_heavy | 0/11 (-) | 0/11 (-) |
-| resource_leak | 0/1 (-) | 0/1 (-) |
+| None | 1/8 (16) | 1/8 (16) |
+| cpu_runaway | 10/15 (6) | 11/15 (6) |
+| disk_bottleneck | 14/17 (42) | 14/17 (46) |
+| memory_leak | 7/8 (41) | 6/8 (18) |
+| normal | 2/2 (30) | 2/2 (32) |
+| normal_heavy | 1/16 (6) | 1/16 (6) |
+| resource_leak | 0/3 (-) | 0/3 (-) |
 | suspicious | 0/3 (-) | 0/3 (-) |
 
 Sensitivity to the fixed parameters (one change at a time):
 
 | change | onsets warned | median lead (s) | false alarms/h |
 |---|---|---|---|
-| (defaults) | 23/51 | 23 | 1.1 |
-| busy >= 85% | 27/51 | 23 | 1.2 |
-| busy >= 95% | 17/51 | 27 | 1.0 |
-| trend window 60 s | 23/51 | 32 | 1.2 |
-| trend window 120 s | 23/51 | 21 | 1.1 |
-| trend R² >= 0.7 | 23/51 | 23 | 1.2 |
-| trend R² >= 0.9 | 23/51 | 22 | 1.1 |
-| sustain 4 of 8 s | 25/51 | 27 | 1.2 |
-| sustain 7 of 8 s | 19/51 | 25 | 0.7 |
+| (defaults) | 35/72 | 23 | 1.0 |
+| busy >= 85% | 39/72 | 23 | 1.3 |
+| busy >= 95% | 27/72 | 22 | 0.9 |
+| trend window 60 s | 35/72 | 32 | 1.2 |
+| trend window 120 s | 35/72 | 21 | 1.0 |
+| trend R² >= 0.7 | 35/72 | 23 | 1.1 |
+| trend R² >= 0.9 | 35/72 | 22 | 1.0 |
+| sustain 4 of 8 s | 37/72 | 27 | 1.2 |
+| sustain 7 of 8 s | 30/72 | 24 | 0.8 |
 
-Calibration of XGBoost [M+P+E] risk scores: Brier 0.049, ECE 0.030.
+Calibration of XGBoost [M+P+E] risk scores: Brier 0.051, ECE 0.030.
 
 ### Prediction horizon sweep
 
 | horizon (s) | model | PR-AUC | positive rate | onsets warned | median lead (s) | false alarms/h |
 |---|---|---|---|---|---|---|
-| 30 | threshold_90pct | 0.351 | 4.6% | 27/51 | 17 | 2.6 |
-| 30 | xgboost[M+P+E] | 0.494 | 4.6% | 24/51 | 20 | 2.5 |
-| 60 | threshold_90pct | 0.370 | 7.8% | 27/51 | 20 | 1.8 |
-| 60 | xgboost[M+P+E] | 0.602 | 7.8% | 37/51 | 43 | 4.9 |
-| 120 | threshold_90pct | 0.371 | 13.4% | 27/51 | 20 | 1.6 |
-| 120 | xgboost[M+P+E] | 0.611 | 13.4% | 43/51 | 83 | 6.9 |
+| 30 | threshold_90pct | 0.374 | 4.5% | 42/72 | 14 | 2.4 |
+| 30 | xgboost[M+P+E] | 0.524 | 4.5% | 38/72 | 26 | 2.9 |
+| 60 | threshold_90pct | 0.393 | 7.8% | 42/72 | 17 | 1.8 |
+| 60 | xgboost[M+P+E] | 0.579 | 7.8% | 46/72 | 49 | 3.3 |
+| 120 | threshold_90pct | 0.385 | 13.1% | 43/72 | 17 | 1.4 |
+| 120 | xgboost[M+P+E] | 0.535 | 13.1% | 55/72 | 82 | 7.6 |
 
 ## Root-cause classification
 
-Classes: app_crash, cpu_runaway, disk_bottleneck, memory_leak, normal, normal_heavy, resource_leak, suspicious. 5742 windows, 5 folds.
+Classes: app_crash, cpu_runaway, disk_bottleneck, memory_leak, normal, normal_heavy, resource_leak, suspicious. 8432 windows, 5 folds.
 
 | model [features] | macro-F1 | accuracy | coverage (conf >= 0.6) | accuracy when confident |
 |---|---|---|---|---|
-| xgboost[M] | 0.906 | 0.938 | 97.2% | 0.953 |
-| xgboost[M+P] | 0.979 | 0.983 | 98.3% | 0.990 |
-| logreg[M+P+E] | 0.949 | 0.962 | 98.3% | 0.970 |
-| random_forest[M+P+E] | 0.978 | 0.983 | 93.3% | 0.998 |
-| xgboost[M+P+E] | 0.988 | 0.990 | 99.0% | 0.994 |
+| xgboost[M] | 0.934 | 0.951 | 98.0% | 0.958 |
+| xgboost[M+P] | 0.966 | 0.973 | 98.5% | 0.978 |
+| logreg[M+P+E] | 0.948 | 0.959 | 98.6% | 0.967 |
+| random_forest[M+P+E] | 0.977 | 0.982 | 93.0% | 0.998 |
+| xgboost[M+P+E] | 0.986 | 0.989 | 99.2% | 0.992 |
 
 **Diagnosis per injected fault** (XGBoost [M+P+E], out-of-fold):
 
 | injected fault | expected cause | sessions | windows | diagnosed correctly | most confused with |
 |---|---|---|---|---|---|
-| (baseline) | normal | 93 | 2823 | 99.3% | suspicious |
-| browser_heavy | normal_heavy | 3 | 114 | 99.1% | suspicious |
-| browser_miner_sim | suspicious | 3 | 106 | 100.0% | - |
-| cpu_hog | cpu_runaway | 11 | 379 | 100.0% | - |
-| crash_loop | app_crash | 10 | 350 | 100.0% | - |
-| disk_io | disk_bottleneck | 10 | 421 | 99.8% | normal_heavy |
-| heavy_workload | normal_heavy | 10 | 440 | 99.3% | normal |
-| memory_leak | memory_leak | 13 | 461 | 99.8% | normal |
-| resource_leak | resource_leak | 10 | 356 | 99.4% | normal |
-| suspicious_sim | suspicious | 8 | 292 | 89.7% | memory_leak |
+| (baseline) | normal | 133 | 4053 | 99.6% | disk_bottleneck |
+| browser_heavy | normal_heavy | 7 | 296 | 99.3% | suspicious |
+| browser_miner_sim | suspicious | 7 | 301 | 94.4% | normal_heavy |
+| cpu_hog | cpu_runaway | 15 | 564 | 100.0% | - |
+| crash_loop | app_crash | 14 | 510 | 99.0% | normal_heavy |
+| disk_io | disk_bottleneck | 14 | 578 | 99.8% | normal |
+| heavy_workload | normal_heavy | 14 | 576 | 98.4% | normal |
+| memory_leak | memory_leak | 17 | 580 | 100.0% | - |
+| resource_leak | resource_leak | 14 | 513 | 99.2% | disk_bottleneck |
+| suspicious_sim | suspicious | 12 | 461 | 91.1% | normal_heavy |
 
 **Confidence-aware diagnosis (split conformal, alpha = 0.1, 20 random session splits):**
 
 | method | coverage (target 90%) | avg set size | single-cause rate | empty sets | accuracy when single |
 |---|---|---|---|---|---|
-| LAC (deployed) | 88.5% ± 3.2% | 0.89 | 88.6% | 11.4% | 1.000 |
-| APS | 100.0% ± 0.0% | 4.39 | 18.0% | 0.0% | 1.000 |
+| LAC (deployed) | 89.9% ± 2.4% | 0.90 | 89.9% | 10.1% | 1.000 |
+| APS | 100.0% ± 0.0% | 4.29 | 18.1% | 0.0% | 1.000 |
 
 Deployed method: LAC. When the set holds more than one cause, or none (no cause passes the threshold, i.e. the situation is unlike the calibration data), the diagnosis is reported as *uncertain* together with the candidate causes (top two if the set is empty). APS is shown for comparison: with this very confident model its sets grow to almost all classes, which would make nearly every diagnosis uncertain.
 
-**Calibration:** top-label ECE 0.006 (mean confidence 0.984 vs accuracy 0.990).
+**Calibration:** top-label ECE 0.005 (mean confidence 0.986 vs accuracy 0.989).
 
-**Explanation faithfulness (deletion test, 776 held-out fault windows):** mean drop in the predicted-class probability when the top-k SHAP features are reset to normal-state values, versus k random features.
+**Explanation faithfulness (deletion test, 802 held-out fault windows):** mean drop in the predicted-class probability when the top-k SHAP features are reset to normal-state values, versus k random features.
 
 | k | 1 | 3 | 5 | 10 | 20 |
 |---|---|---|---|---|---|
-| top-k SHAP | 0.248 | 0.763 | 0.893 | 0.943 | 0.954 |
-| random k | 0.001 | 0.010 | 0.009 | 0.012 | 0.044 |
+| top-k SHAP | 0.263 | 0.787 | 0.908 | 0.953 | 0.965 |
+| random k | 0.001 | 0.006 | 0.006 | 0.014 | 0.035 |
 
 ![deletion](figures/rca_deletion_test.png)
 
@@ -144,26 +146,26 @@ Deployed method: LAC. When the set holds more than one cause, or none (no cause 
 
 ## Top early-warning features (SHAP)
 
-1. `m__cpu_perf_pct__dev` (0.3948)
-2. `p__n_busy__std` (0.283)
-3. `m__cpu_perf_pct__last` (0.1999)
-4. `m__cpu_pct__slope` (0.1923)
-5. `e__total` (0.1763)
-6. `m__disk_sec_per_transfer__std` (0.176)
-7. `m__commit_pct__std` (0.1724)
-8. `p__top_cpu_age_log__dev` (0.1556)
-9. `m__page_faults_ps__min` (0.1547)
-10. `m__interrupts_ps__std` (0.1521)
+1. `p__n_busy__std` (0.4501)
+2. `m__cpu_pct__dev` (0.2512)
+3. `m__cpu_perf_pct__last` (0.2334)
+4. `m__disk_busy_pct__mean` (0.2065)
+5. `m__cpu_pct__last` (0.2053)
+6. `p__n_handles__z` (0.161)
+7. `p__top_cpu_age_log__max` (0.1541)
+8. `p__n_threads__dev` (0.1539)
+9. `m__commit_pct__std` (0.1526)
+10. `p__top_private_ram_pct__mean` (0.15)
 
 ## Top root-cause features (SHAP)
 
-1. `p__n_handles__dev` (0.3473)
-2. `e__error` (0.3079)
-3. `m__cpu_pct__last` (0.2876)
-4. `m__disk_write_bps__mean` (0.2435)
-5. `m__cpu_pct__dev` (0.207)
-6. `m__cpu_pct__min` (0.1827)
-7. `m__proc_queue_len__last` (0.1689)
-8. `m__page_faults_ps__min` (0.1509)
-9. `p__top1_share__last` (0.1485)
-10. `m__page_faults_ps__mean` (0.1429)
+1. `m__cpu_pct__last` (0.695)
+2. `p__n_handles__dev` (0.3773)
+3. `e__error` (0.3274)
+4. `m__cpu_pct__min` (0.2907)
+5. `p__top_private_ram_pct__last` (0.2519)
+6. `m__cpu_pct__mean` (0.2108)
+7. `m__disk_queue_len__last` (0.2098)
+8. `e__crash` (0.1597)
+9. `m__disk_write_bps__mean` (0.1527)
+10. `m__cpu_pct__max` (0.1242)
