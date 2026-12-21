@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "WinSight Tab Monitor",
+  "short_name": "WinSight",
+  "version": "0.7.0",
+  "description": "Lets the WinSight agent on this PC name the browser tab behind a slowdown. Shares site names only, with the local agent.",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoPREObx+ujH4iv6B2bb4epDDcs5xPKjSb1Gb3d37wAiwBZq9QZCVIIhxv/w1Q/Cm9/uks//LMEceERVft1SDpdr0z9rYNI5iIIm9VgFjz0xaVO/SQlzOJScghn2UHztIzMVwpInTTdsvklcFmunKf+W6n4zcKXI3uWyGa3ehJSIQEAEQZ6wet1UrLa0cLMmbwkaNBfxnDWP+md8RIc+eUOv/wpBwVTos/1AX1BZYIz9R9l4GtdF6VVcsDi7ugN1Av8f4lf9UXxQCzCEhRFLYJO1JbS6iOrcLN4LX+bdTPPsD2egb3qaiEuciKs9llFY+KIZscUzM2291bYRRhd8OSQIDAQAB",
+  "permissions": ["tabs", "webNavigation", "nativeMessaging", "storage", "alarms"],
+  "incognito": "not_allowed",
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_title": "WinSight: busiest tabs",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png" }
+  },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+}

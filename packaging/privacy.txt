@@ -25,9 +25,22 @@ The WinSight Dashboard window (Start menu) shows the same information from the f
 It works without internet and sends nothing. Pausing or ending a process there is your own
 action at this PC and is not affected by the remote-actions setting below.
 
+BROWSER EXTENSION (OPTIONAL, ONLY IF YOU ADD IT)
+Without it, WinSight can only say "a Chrome tab process" is busy. If you add the WinSight Tab
+Monitor extension to Chrome or Edge, the browser tells the agent which site each tab shows and
+which process runs it, so an incident can name the tab (e.g. "www.example.com, hidden tab").
+- Only the site name (e.g. www.youtube.com) is shared, never the full address. Page titles are
+  shared only if you switch them on in the extension. Incognito tabs are never included.
+- The extension talks only to the WinSight agent on this PC, through files in
+  %LOCALAPPDATA%\WinSight\browser. It sends nothing to the internet itself.
+- Site names of tab processes that use noticeable CPU or memory are kept on this PC for 3 days.
+  The busiest processes and incidents sent to your dashboard include the site of a browser tab.
+- With remote actions on, you can also close or discard (free the memory of) one tab from the
+  dashboard. Remove the extension in the browser's Extensions page at any time.
+
 REMOTE ACTIONS (OFF UNLESS YOU TURN THEM ON)
-If you allow remote actions during setup, you can pause, resume or end a process on this PC from
-your dashboard. Each command is digitally signed by the server and checked by the agent; system
+If you allow remote actions during setup, you can pause, resume or end a process (or close a
+browser tab, with the extension) on this PC from your dashboard. Each command is digitally signed by the server and checked by the agent; system
 and protected processes are always refused.
 
 UNINSTALLING

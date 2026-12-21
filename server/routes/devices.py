@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from protocol import sign_command
+from protocol import TAB_ACTIONS, sign_command
 
 from ..models import Command, Device, EnrollCode, Incident, Snapshot, User
 from ..schemas import CommandIn, EnrollCodeIn
@@ -133,7 +133,8 @@ def create_command(device_id: str, body: CommandIn, request: Request,
     cmd = Command(device_id=device.id, user_id=user.id, incident_id=body.incident_id,
                   action=body.action,
                   target={"pid": body.pid, "name": body.process_name, "create_time": body.create_time,
-                          "tree": body.tree},
+                          "tree": body.tree,
+                          **({"tab_id": body.tab_id, "site": body.site} if body.action in TAB_ACTIONS else {})},
                   expires_at=time.time() + s.command_ttl_s, signature="")
     db.add(cmd)
     db.flush()

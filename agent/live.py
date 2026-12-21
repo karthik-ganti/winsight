@@ -22,6 +22,7 @@ import pandas as pd
 
 from agent import attribution as attr_mod
 from agent.browser import role_label
+from agent.browser_link import LINK
 from ml import dataset as ds
 
 log = logging.getLogger("agent.live")
@@ -75,6 +76,11 @@ RECOMMENDATIONS = {
                    "If you did not start it, suspend it, check its file location and signature, and run "
                    "a Microsoft Defender scan."],
     "normal": ["No specific cause identified; keep monitoring."],
+    # cause "suspicious" whose busiest process is a browser tab whose site the extension named
+    "suspicious_tab_known": ["The {site} tab in {browser} keeps using the CPU while you are not looking at it, "
+                             "the pattern of in-browser crypto-mining or a runaway script.",
+                             "Close that tab, or discard it to free its memory (Take action > Close tab). "
+                             "If it comes back, avoid the site and check your browser extensions."],
     # cause "suspicious" whose busiest process is a browser tab (cryptojacking-like page)
     "suspicious_tab": ["A {label} keeps using the CPU while you are working in another window, "
                        "the pattern of in-browser crypto-mining or a runaway script.",
@@ -300,13 +306,17 @@ class Engine:
             escalated = _rank(kind) > _rank(inc["kind"])
             inc["kind"] = kind if escalated or inc["kind"] == "predicted" else inc["kind"]
             changed = escalated or inc.get("cause") != a["cause"] or not inc.get("explanation")
+            def tab_sites(ev):  # re-send when the extension names another site, not on every focus change
+                return sorted({t.get("site") for t in ((ev or {}).get("top_process") or {}).get("tabs") or []})
+            if tab_sites(a["evidence"]) and tab_sites(a["evidence"]) != tab_sites(inc.get("evidence")):
+                changed = True
             # Where the load comes from (bottleneck resource + top consumers). It is the cause the user
             # sees when the model finds no known fault pattern ("normal").
             attribution = attr_mod.attribute(a.get("resource", "cpu"), a.get("_procs"))
             old = (inc.get("evidence") or {}).get("attribution") or {}
-            lead = [(c["name"]) for c in attribution["consumers"][:1]]
-            if a["cause"] == "normal" and (old.get("resource"), [c["name"] for c in old.get("consumers", [])[:1]]) \
-                    != (attribution["resource"], lead):
+            def lead(at):
+                return [(c["name"], (c.get("tab") or {}).get("label")) for c in at.get("consumers", [])[:1]]
+            if a["cause"] == "normal" and (old.get("resource"), lead(old)) != (attribution["resource"], lead(attribution)):
                 changed = True
             inc.update(risk=round(a["risk"], 3), cause=a["cause"], confidence=round(a["confidence"], 3),
                        uncertain=a["uncertain"],
@@ -326,10 +336,17 @@ class Engine:
                     log.exception("SHAP explanation failed")
                 top = a["evidence"].get("top_process") or {}
                 proc = top.get("name", "a process")
-                key = ("suspicious_tab" if a["cause"] == "suspicious" and top.get("role") == "tab"
-                       else a["cause"])
-                inc["recommendations"] = [r.format(proc=proc, label=top.get("role_label") or "browser tab")
+                site = next((t["site"] for t in top.get("tabs") or [] if t.get("frame") == "main"), None)
+                key = a["cause"]
+                if a["cause"] == "suspicious" and top.get("role") == "tab":
+                    key = "suspicious_tab_known" if site else "suspicious_tab"
+                elif site and a["cause"] in ("cpu_runaway", "memory_leak", "normal_heavy"):
+                    proc = f"the {site} tab in {top.get('name')}"  # name the tab, not "chrome"
+                inc["recommendations"] = [r.format(proc=proc, label=top.get("role_label") or "browser tab",
+                                                   site=site, browser=(top.get("role_label") or "").split(" ")[0]
+                                                   or top.get("name"))
                                           for r in RECOMMENDATIONS.get(key, RECOMMENDATIONS["normal"])]
+                inc["recommendations"] = [r[0].upper() + r[1:] for r in inc["recommendations"]]
                 if a["cause"] == "normal":
                     inc["recommendations"] = attr_mod.advice(attribution)
                 inc["summary"] = summary_text(inc)
@@ -357,9 +374,11 @@ def summary_text(inc: dict) -> str:
         source = ((inc.get("evidence") or {}).get("attribution") or {}).get("text")
         return (f"{what}. Cause: {source[0].lower() + source[1:]} (not a known fault pattern)." if source
                 else f"{what}. No known fault pattern and no single process stands out.")
+    top = (inc.get("evidence") or {}).get("top_process") or {}
+    source = f" Source: {top.get('role_label') or top.get('name')} {top['tab_label']}." if top.get("tab_label") else ""
     if inc.get("uncertain"):
-        return f"{what}. Cause uncertain (best guess: {cause}, {conf:.0%})."
-    return f"{what}. Likely cause: {cause} ({conf:.0%} confidence)."
+        return f"{what}. Cause uncertain (best guess: {cause}, {conf:.0%}).{source}"
+    return f"{what}. Likely cause: {cause} ({conf:.0%} confidence).{source}"
 
 
 def _rank(kind: str) -> int:
@@ -378,11 +397,11 @@ def top_processes(procs: pd.DataFrame, n: int = 8) -> list[dict]:
     if procs.empty:
         return []
     last = procs[procs.ts == procs.ts.max()].sort_values("cpu_pct", ascending=False).head(n)
-    return [{"pid": int(r.pid), "name": str(r.name), "create_time": _f(r.create_time),
-             "cpu_pct": _f(r.cpu_pct), "private_mb": _f(r.private_mb),
-             "handles": int(r.num_handles) if pd.notna(r.num_handles) else None,
-             **_role_fields(r.name, getattr(r, "role", None))}
-            for r in last.itertuples()]
+    return LINK.enrich([{"pid": int(r.pid), "name": str(r.name), "create_time": _f(r.create_time),
+                         "cpu_pct": _f(r.cpu_pct), "private_mb": _f(r.private_mb),
+                         "handles": int(r.num_handles) if pd.notna(r.num_handles) else None,
+                         **_role_fields(r.name, getattr(r, "role", None))}
+                        for r in last.itertuples()])
 
 
 def _role_fields(name, role) -> dict:
@@ -422,6 +441,7 @@ def evidence_for(cause: str, run: dict, top: list[dict]) -> dict:
                          "create_time": _f(best.create_time), "cpu_pct": _f(best.cpu),
                          "mem_growth_mb": _f(best.mem_growth), "handle_growth": _f(best.handle_growth),
                          "io_bps": _f(best.io_total), **_role_fields(best["name"], best.role)}
+    LINK.enrich([ev["top_process"]])
     if len(family) > 1:
         now_rows = recent[(recent.ts == recent.ts.max()) & (recent.name == best["name"])]
         ev["process_group"] = {"name": str(best["name"]), "count": int(len(family)),

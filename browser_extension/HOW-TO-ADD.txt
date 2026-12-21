@@ -1,0 +1,22 @@
+Add the WinSight Tab Monitor to Chrome or Edge
+==============================================
+
+With this extension, WinSight can name the browser tab behind a slowdown
+(for example "www.example.com, hidden tab") instead of only "Chrome tab process",
+and you can close or discard that one tab from the dashboard.
+
+1. Open the extensions page:
+     Chrome: type  chrome://extensions  in the address bar
+     Edge:   type  edge://extensions    in the address bar
+2. Switch on "Developer mode" (top right in Chrome, left side in Edge).
+3. Click "Load unpacked" and choose this folder:
+     %LOCALAPPDATA%\Programs\WinSight\browser_extension
+4. Click the puzzle icon in the toolbar and pin "WinSight Tab Monitor".
+   Its popup should say "Linked to the WinSight agent" and list your busiest tabs.
+
+Privacy: only site names (e.g. www.youtube.com) are shared with the WinSight agent on
+this PC, never full addresses. Page titles only if you switch them on in the popup.
+Incognito tabs are never included. Remove the extension at any time on the same page.
+
+Developer mode is needed because the extension is not on the Chrome Web Store.
+Chrome may show a reminder about developer-mode extensions at start-up; that is expected.

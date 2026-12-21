@@ -24,7 +24,7 @@ from desktop.data import LocalData
 log = logging.getLogger("desktop")
 UI_DIR = paths.RESOURCE_DIR / "desktop" / "ui"
 STYLE = paths.RESOURCE_DIR / "web" / "style.css"
-LOCAL_ACTIONS = ("suspend", "resume", "lower_priority", "terminate")
+LOCAL_ACTIONS = ("suspend", "resume", "lower_priority", "terminate", "close_tab", "discard_tab")
 
 
 def default_data_dir() -> Path:
@@ -86,6 +86,8 @@ class Api:
         return self._actions
 
     def status(self) -> dict:
+        from agent.browser_link import LINK
+        LINK.refresh(write_usage=False)  # names the tabs behind browser processes, if the extension is linked
         out = self._data.status()
         pa = self._process_actions()
         out["suspended"] = pa.suspended_list() if pa else []
@@ -101,7 +103,7 @@ class Api:
         return self._data.incident(str(incident_id))
 
     def act(self, action: str, pid: int, name: str = "", create_time: float | None = None,
-            tree: bool = False) -> dict:
+            tree: bool = False, tab_id: int | None = None, site: str | None = None) -> dict:
         """Suspend / resume / lower priority / end a process. The user is at this PC and confirmed
         in the dialog; the same safety checks as remote commands still apply (protected system
         processes, other users' processes and WinSight itself are refused)."""
@@ -110,7 +112,8 @@ class Api:
         pa = self._process_actions() or ProcessActions(paths.data_home())
         # This window's own WebView2 processes (msedgewebview2.exe) are off limits too.
         pa.protected_pids |= _webview_pids()
-        target = {"pid": pid, "name": name, "create_time": create_time, "tree": bool(tree)}
+        target = {"pid": pid, "name": name, "create_time": create_time, "tree": bool(tree),
+                  "tab_id": tab_id, "site": site}
         ok, why = pa.check_target(target)
         if not ok:
             return {"ok": False, "detail": why}

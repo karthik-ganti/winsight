@@ -12,6 +12,8 @@ import time
 
 import pandas as pd
 
+from agent.browser import browser_family
+
 RESOURCE_TEXT = {"cpu": "High CPU use", "memory": "High memory use", "disk": "Heavy disk use"}
 
 # image name (lower case, no .exe) -> (what it is, advice). Regex keys match vendor families.
@@ -113,7 +115,7 @@ def bottleneck(tl: pd.DataFrame, window: int = 60) -> str:
 
 
 def attribute(resource: str, procs: pd.DataFrame, own_pid: int | None = None, top: int = 3,
-              services: dict[int, list[str]] | None = None) -> dict:
+              services: dict[int, list[str]] | None = None, link=None) -> dict:
     """Top consumers of `resource` over the last 60 s, grouped by program name."""
     out = {"resource": resource, "consumers": [], "text": ""}
     if procs is None or procs.empty:
@@ -150,12 +152,23 @@ def attribute(resource: str, procs: pd.DataFrame, own_pid: int | None = None, to
             names = [s for p in pids[:3] for s in svc.get(p, [])]
             if names:
                 c["services"] = list(dict.fromkeys(names))[:4]
+        if browser_family(str(name)):  # name the tab behind the busiest browser process
+            if link is None:
+                from agent.browser_link import LINK as link
+            d = link.describe(pids[0]) if pids else {}
+            if d:
+                site = next((t["site"] for t in d["tabs"] if t.get("frame") == "main"), d["tabs"][0]["site"])
+                c["tab"] = {"pid": pids[0], "label": d["tab_label"], "site": site, "tabs": d["tabs"][:3]}
+                c["advice"] = (f"Most of it comes from the {site} tab in {name}. Close it, or discard it to "
+                               "free its memory, if you are not using it.")
         out["consumers"].append(c)
     out["text"] = attribution_text(out)
     return out
 
 
 def _label(c: dict) -> str:
+    if c.get("tab"):
+        return f"{c['tab']['label']} in {c['name']}"
     s = c["name"]
     if c.get("services"):
         s += f" ({', '.join(c['services'][:2])})"

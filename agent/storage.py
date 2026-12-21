@@ -52,6 +52,12 @@ SCHEMA: dict[str, list[tuple[str, str]]] = {
         ("provider", "TEXT"), ("event_id", "INTEGER"), ("level", "INTEGER"),
         ("task", "INTEGER"), ("pid", "INTEGER"), ("message", "TEXT"),
     ],
+    # Browser tab processes using noticeable CPU or memory (only with the browser extension linked).
+    "browser_tabs": [
+        ("ts", "REAL"), ("pid", "INTEGER"), ("browser", "TEXT"), ("tab_id", "INTEGER"), ("site", "TEXT"),
+        ("frame", "TEXT"), ("visible", "INTEGER"), ("audible", "INTEGER"), ("cpu_pct", "REAL"),
+        ("private_mb", "REAL"),
+    ],
     # Live engine output (one row per evaluation) - lets the live system be evaluated offline.
     "assessments": [
         ("ts", "REAL"), ("risk", "REAL"), ("state", "TEXT"), ("cause", "TEXT"),

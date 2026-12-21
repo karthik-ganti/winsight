@@ -1,9 +1,9 @@
 """Request / response schemas."""
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
-from protocol import ALLOWED_ACTIONS
+from protocol import ALLOWED_ACTIONS, TAB_ACTIONS
 
 
 class RegisterIn(BaseModel):
@@ -60,6 +60,19 @@ class AgentEnrollIn(BaseModel):
     agent_version: str = Field(default="", max_length=20)
 
 
+class TabInfo(BaseModel):
+    """A browser tab hosted by a process, named by the WinSight browser extension (site only)."""
+    browser: str | None = Field(default=None, max_length=20)
+    tab_id: int | None = None
+    site: str = Field(default="", max_length=255)
+    title: str | None = Field(default=None, max_length=120)
+    visible: bool = False
+    focused: bool = False
+    audible: bool = False
+    frame: Literal["main", "embedded"] = "main"
+    in_tab: str | None = Field(default=None, max_length=255)
+
+
 class ProcessInfo(BaseModel):
     pid: int
     name: str = Field(max_length=200)
@@ -69,6 +82,8 @@ class ProcessInfo(BaseModel):
     handles: int | None = None
     role: str | None = Field(default=None, max_length=40)          # browser: tab / extension / gpu ...
     role_label: str | None = Field(default=None, max_length=80)    # e.g. "Chrome tab"
+    tabs: list[TabInfo] = Field(default_factory=list, max_length=6)
+    tab_label: str | None = Field(default=None, max_length=300)    # e.g. "www.example.com (hidden tab)"
 
 
 class HeartbeatIn(BaseModel):
@@ -108,6 +123,14 @@ class CommandIn(BaseModel):
     tree: bool = False  # also apply to the process's children (e.g. a runaway worker pool)
     incident_id: str | None = None
     confirm: bool = False
+    tab_id: int | None = None  # close_tab / discard_tab: which tab of the process
+    site: str | None = Field(default=None, max_length=255)  # the agent refuses if the tab shows another site
+
+    @model_validator(mode="after")
+    def _tab(self):
+        if self.action in TAB_ACTIONS and self.tab_id is None:
+            raise ValueError("tab actions need a tab_id")
+        return self
 
 
 class CommandResultIn(BaseModel):

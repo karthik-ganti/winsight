@@ -30,6 +30,12 @@ def default_cloud_config() -> Path:
     return data_home() / "agent_cloud.json" if FROZEN else Path("data") / "agent_cloud.json"
 
 
+def browser_dir() -> Path:
+    """Files shared by the browser helper (native messaging host) and the agent. Always under
+    %LOCALAPPDATA%: the helper is started by the browser, not from the project folder."""
+    return data_home() / "browser"
+
+
 def default_log_file() -> str | None:
     return str(data_home() / "agent.log") if FROZEN else None
 

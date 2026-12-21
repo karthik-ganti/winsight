@@ -19,13 +19,18 @@ const KINDS = {
 const ACTIONS = {
   suspend: "Suspend (pause) the process", lower_priority: "Lower its priority",
   resume: "Resume a suspended process", terminate: "End the process",
+  close_tab: "Close the browser tab", discard_tab: "Discard the tab (frees its memory, stays in the tab bar)",
 };
+const TAB_ACTIONS = ["close_tab", "discard_tab"];
+// Tabs the WinSight browser extension found in a process (main frames only: those can be closed).
+const mainTabs = (p) => (p?.tabs || []).filter((t) => t.frame !== "embedded" && t.tab_id != null);
 
 // ------------------------------------------------------------------ utils --
 // What caused an incident: the model's diagnosis or, when it sees no known fault pattern
 // ("normal"), the bottleneck resource and the processes the load came from.
 const RESOURCE = { cpu: "High CPU use", memory: "High memory use", disk: "Heavy disk use" };
-const consumerLabel = (c) => c.name + (c.services?.length ? ` (${c.services[0]})` : "") + (c.count > 1 ? ` ×${c.count}` : "");
+const consumerLabel = (c) => c.tab ? `${c.tab.label} in ${c.name}`
+  : c.name + (c.services?.length ? ` (${c.services[0]})` : "") + (c.count > 1 ? ` ×${c.count}` : "");
 function causeText(i) {
   if (i.cause !== "normal") return CAUSES[i.cause] || i.cause || "-";
   const ev = i.evidence || {};
@@ -44,13 +49,17 @@ function attributionCard(ev) {
       processes that used most of the ${at.resource === "cpu" ? "CPU" : at.resource} in the last minute.</p>
     <ul class="recs">${at.consumers.map((c) => `<li><b>${esc(c.name)}</b>${c.count > 1 ? ` (${c.count} processes)` : ""}
       - ${esc(amount(c))}${c.what ? `<div class="small muted">${esc(c.what)}</div>` : ""}
-      ${c.services?.length ? `<div class="small muted">Windows services: ${esc(c.services.join(", "))}</div>` : ""}</li>`).join("")}</ul>
+      ${c.services?.length ? `<div class="small muted">Windows services: ${esc(c.services.join(", "))}</div>` : ""}
+      ${c.tab ? `<div class="small">Mostly the browser tab <b>${esc(c.tab.label)}</b></div>` : ""}</li>`).join("")}</ul>
   </div>`;
 }
 
-// Browser sub-process label ("Chrome tab", "Edge extension") next to the process name.
+// Browser sub-process label ("Chrome tab", "Edge extension") next to the process name, and the
+// site in the tab when the WinSight browser extension is linked ("Chrome tab: www.example.com").
 function roleTag(p) {
-  return p && p.role_label ? ` <span class="small muted">· ${esc(p.role_label)}</span>` : "";
+  if (!p || !p.role_label) return "";
+  return ` <span class="small muted">· ${esc(p.role_label)}</span>` +
+    (p.tab_label ? `<span class="small">: <b>${esc(p.tab_label)}</b></span>` : "");
 }
 
 function esc(v) {
@@ -263,7 +272,7 @@ function sparkline(snaps) {
 function commandTable(cmds) {
   if (!cmds.length) return '<p class="muted">No actions yet.</p>';
   return `<div class="table-wrap"><table><tr><th>Action</th><th>Target</th><th>Status</th><th>Result</th><th>When</th></tr>
-    ${cmds.map((c) => `<tr><td>${esc(c.action)}</td><td>${esc(c.target.name)} (${c.target.pid})</td>
+    ${cmds.map((c) => `<tr><td>${esc(c.action)}</td><td>${esc(c.target.name)} (${c.target.pid})${c.target.site ? ` · ${esc(c.target.site)}` : ""}</td>
       <td>${esc(c.status)}</td><td class="small">${esc(c.result?.detail || "")}
       ${c.result?.recovered === true ? " - recovered" : c.result?.recovered === false ? " - not recovered yet" : ""}</td>
       <td class="small">${ago(c.created_at)}</td></tr>`).join("")}</table></div>`;
@@ -330,7 +339,11 @@ async function viewIncident(id) {
         ${top.restarts ? `- ${top.restarts} restarts` : ""}</p>` : ""}
       ${group ? `<p class="small">${group.count} processes named <b>${esc(group.name)}</b>
         use ${pct(group.cpu_pct_total)} CPU together.</p>` : ""}
-      ${top && top.role === "tab" ? `<p class="small">This is one browser tab process (all tabs of one
+      ${mainTabs(top).length ? `<p class="small">Browser tab${mainTabs(top).length > 1 ? "s" : ""} in this process:
+        ${mainTabs(top).map((t) => `<b>${esc(t.site || "new tab")}</b>${t.title ? ` "${esc(t.title)}"` : ""}
+          <span class="muted">(${t.focused ? "in front" : t.visible ? "visible" : "hidden"}${t.audible ? ", playing audio" : ""})</span>`).join(", ")}.
+        Close or discard ${mainTabs(top).length > 1 ? "them" : "it"} with <b>Take action</b>.</p>`
+      : top && top.role === "tab" ? `<p class="small">This is one browser tab process (all tabs of one
         site share it). Ending it closes only those tabs; the browser then shows a "page crashed"
         message on exactly the tab(s) that caused the load.</p>` : ""}
       ${timelineTable(ev.timeline)}
@@ -361,11 +374,18 @@ function timelineTable(tl) {
 function actionDialog(deviceId, proc, incidentId, preset = null) {
   const m = $("#modal");
   const canTree = proc.group && proc.group.count > 1;
+  const tabs = mainTabs(proc);
+  const actions = Object.entries(ACTIONS).filter(([k]) => tabs.length || !TAB_ACTIONS.includes(k));
+  if (tabs.length && !preset) preset = "close_tab";
   m.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="mt">
     <h2 id="mt">Action on ${esc(proc.name)} (PID ${proc.pid})</h2>
     <form id="af">
-      <label>Action <select name="action">${Object.entries(ACTIONS)
+      <label>Action <select name="action">${actions
         .map(([k, v]) => `<option value="${k}" ${k === preset ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
+      ${tabs.length ? `<label>Tab <select name="tab">${tabs.map((t, i) => `<option value="${i}">${esc(t.site || "new tab")}
+        ${t.title ? `- ${esc(t.title.slice(0, 40))}` : ""} (${t.focused ? "in front" : t.visible ? "visible" : "hidden"})</option>`).join("")}</select></label>
+        <p class="small muted">Closing or discarding a tab leaves the rest of the browser running. Ending the
+          process closes every tab listed here.</p>` : ""}
       ${canTree ? `<label class="row" style="font-weight:400"><input type="checkbox" name="tree">
         Also apply to its child processes</label>` : ""}
       <p class="small muted">The agent double-checks the request: protected system processes, other users'
@@ -383,9 +403,12 @@ function actionDialog(deviceId, proc, incidentId, preset = null) {
     e.preventDefault();
     const f = new FormData(e.target);
     try {
+      const tab = tabs[+(f.get("tab") || 0)];
+      const isTab = TAB_ACTIONS.includes(f.get("action"));
       await api(`/api/devices/${deviceId}/commands`, { method: "POST", body: {
         action: f.get("action"), pid: proc.pid, process_name: proc.name, create_time: proc.create_time ?? null,
-        tree: f.get("tree") === "on", incident_id: incidentId, confirm: f.get("confirm") === "on" } });
+        tree: f.get("tree") === "on", incident_id: incidentId, confirm: f.get("confirm") === "on",
+        ...(isTab && tab ? { tab_id: tab.tab_id, site: tab.site } : {}) } });
       close();
       toast("Sent. The agent picks it up within ~15 s.");
       route();

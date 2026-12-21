@@ -10,7 +10,7 @@
 ; A silent uninstall keeps the data in %LOCALAPPDATA%\WinSight.
 
 #define AppName "WinSight"
-#define AppVersion "0.6.0"
+#define AppVersion "0.7.0"
 #ifndef DefaultServer
   #define DefaultServer ""
 #endif
@@ -47,6 +47,8 @@ LicenseNotAccepted=I &do not agree
 [Files]
 Source: "..\build\dist\WinSight\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "privacy.txt"; DestDir: "{app}"; Flags: ignoreversion
+; The WinSight Tab Monitor browser extension, added to Chrome / Edge by the user ("Load unpacked").
+Source: "..\browser_extension\*"; DestDir: "{app}\browser_extension"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Tasks]
 Name: "desktopicon"; Description: "Put a WinSight Dashboard shortcut on the desktop"
@@ -61,9 +63,13 @@ Name: "{userprograms}\WinSight\Connect to dashboard"; Filename: "{app}\winsight.
 Name: "{userprograms}\WinSight\Agent status"; Filename: "{cmd}"; \
   Parameters: "/k ""{app}\winsight.exe"" status"
 Name: "{userprograms}\WinSight\What WinSight collects"; Filename: "{app}\privacy.txt"
+Name: "{userprograms}\WinSight\Add WinSight to Chrome or Edge"; Filename: "{app}\browser_extension\HOW-TO-ADD.txt"
 Name: "{userprograms}\WinSight\Uninstall WinSight"; Filename: "{uninstallexe}"
 
 [Run]
+; Register the browser helper (native messaging host) with Chrome, Edge and Brave (per user).
+Filename: "{app}\winsight.exe"; Parameters: "browser setup"; Flags: runhidden waituntilterminated; \
+  StatusMsg: "Linking WinSight with your browsers..."
 Filename: "{app}\WinSightAgent.exe"; Parameters: "{code:AgentParams}"; \
   Description: "Start the WinSight agent now"; Flags: nowait postinstall
 Filename: "{app}\WinSightDashboard.exe"; Description: "Open the WinSight Dashboard"; \
@@ -74,6 +80,9 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WinSightAgent.exe"; Flags: r
   RunOnceId: "StopAgent"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WinSightDashboard.exe"; Flags: runhidden; \
   RunOnceId: "StopDashboard"
+Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM WinSightBrowserHost.exe"; Flags: runhidden; \
+  RunOnceId: "StopBrowserHost"
+Filename: "{app}\winsight.exe"; Parameters: "browser remove"; Flags: runhidden; RunOnceId: "UnlinkBrowsers"
 
 [Code]
 var
@@ -124,6 +133,9 @@ begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM WinSightAgent.exe', '', SW_HIDE,
        ewWaitUntilTerminated, Code);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM WinSightDashboard.exe', '', SW_HIDE,
+       ewWaitUntilTerminated, Code);
+  // The browser restarts its helper by itself (the extension reconnects every minute).
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM WinSightBrowserHost.exe', '', SW_HIDE,
        ewWaitUntilTerminated, Code);
   Result := '';
 end;

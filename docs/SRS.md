@@ -133,6 +133,7 @@ the response to its heartbeat.
 | FR-A16 | Provide a local dashboard window on the PC that works without internet: live load, history, incidents with explanations, and pausing/resuming/ending a process with the same safety checks as remote actions. |
 | FR-A17 | Keep incidents that could not be sent (offline) on disk and send their latest state when the server is reachable again, also after a restart. |
 | FR-A18 | When an incident matches none of the trained fault types, attribute it instead of reporting "no cause": name the bottleneck resource (CPU, memory or disk) and the processes that used most of it over the last minute, describe them in plain language (including the Windows services inside each service host), and give advice for them. |
+| FR-A19 | With the optional WinSight browser extension (Chrome, Edge, Brave), name the tab behind a busy browser process: map every tab to its Windows process exactly (the extension's frame process id equals the tab process's --renderer-client-id), show the site in process lists, attributions, recommendations and incident summaries, and let the user close or discard one tab locally or remotely. Only site names leave the extension (titles opt-in, incognito never); the link is local (native messaging and files), with no network port. |
 
 ### 3.2 Fault-injection lab
 | ID | Requirement |
@@ -175,6 +176,7 @@ the response to its heartbeat.
 | FR-W4 | Settings: create enrollment codes, configure Telegram chat ID and e-mail alerts. |
 | FR-W5 | Installable (manifest + service worker), usable on a phone, works offline for the app shell, receives Web Push notifications. |
 | FR-W6 | Device page lists processes paused by WinSight with Resume and End buttons. |
+| FR-W7 | Show the site of browser tab processes (when the extension is linked) and offer "Close tab" and "Discard tab" for one tab of that process. |
 
 ---
 

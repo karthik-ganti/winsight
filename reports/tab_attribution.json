@@ -1,0 +1,603 @@
+{
+  "summary": {
+    "trials": 18,
+    "errors": 0,
+    "all": {
+      "n": 18,
+      "named_correct_site": 1.0,
+      "hot_process_is_miner": 1.0,
+      "unique_tab": 1.0,
+      "close_succeeded": 1.0,
+      "only_that_tab_closed": 1.0,
+      "median_link_s": 2.0,
+      "median_close_s": 0.62,
+      "mean_hot_cpu_pct": 16.4,
+      "mean_cpu_after_close_pct": 0.0
+    },
+    "background": {
+      "n": 6,
+      "named_correct_site": 1.0,
+      "hot_process_is_miner": 1.0,
+      "unique_tab": 1.0,
+      "close_succeeded": 1.0,
+      "only_that_tab_closed": 1.0,
+      "median_link_s": 2.0,
+      "median_close_s": 0.63,
+      "mean_hot_cpu_pct": 16.4,
+      "mean_cpu_after_close_pct": 0.0
+    },
+    "window": {
+      "n": 6,
+      "named_correct_site": 1.0,
+      "hot_process_is_miner": 1.0,
+      "unique_tab": 1.0,
+      "close_succeeded": 1.0,
+      "only_that_tab_closed": 1.0,
+      "median_link_s": 3.0,
+      "median_close_s": 0.44,
+      "mean_hot_cpu_pct": 17.1,
+      "mean_cpu_after_close_pct": 0.0
+    },
+    "foreground": {
+      "n": 6,
+      "named_correct_site": 1.0,
+      "hot_process_is_miner": 1.0,
+      "unique_tab": 1.0,
+      "close_succeeded": 1.0,
+      "only_that_tab_closed": 1.0,
+      "median_link_s": 2.0,
+      "median_close_s": 0.62,
+      "mean_hot_cpu_pct": 15.7,
+      "mean_cpu_after_close_pct": 0.0
+    }
+  },
+  "trials": [
+    {
+      "placement": "background",
+      "tabs": 6,
+      "sibling": false,
+      "miner_site": "127.0.0.11",
+      "link_s": 2.0,
+      "tab_processes": 6,
+      "mapped_tabs": 6,
+      "hot_cpu_pct": 17.4,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.11 (hidden tab)",
+      "named_sites": [
+        "127.0.0.11"
+      ],
+      "second_cpu_pct": 0.7,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 10.1,
+      "miner_tab_state": {
+        "visible": false,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.11 tab",
+      "close_s": 0.63,
+      "tabs_left": 5,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "window",
+      "tabs": 8,
+      "sibling": true,
+      "miner_site": "127.0.0.5",
+      "link_s": 3.0,
+      "tab_processes": 8,
+      "mapped_tabs": 8,
+      "hot_cpu_pct": 16.9,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.5 (tab)",
+      "named_sites": [
+        "127.0.0.5"
+      ],
+      "second_cpu_pct": 0.7,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 11.1,
+      "miner_tab_state": {
+        "visible": true,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.5 tab",
+      "close_s": 0.63,
+      "tabs_left": 7,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "foreground",
+      "tabs": 6,
+      "sibling": true,
+      "miner_site": "127.0.0.37",
+      "link_s": 2.0,
+      "tab_processes": 6,
+      "mapped_tabs": 6,
+      "hot_cpu_pct": 16.3,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.37 (tab)",
+      "named_sites": [
+        "127.0.0.37"
+      ],
+      "second_cpu_pct": 0.7,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 10.1,
+      "miner_tab_state": {
+        "visible": true,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.37 tab",
+      "close_s": 0.41,
+      "tabs_left": 5,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "background",
+      "tabs": 6,
+      "sibling": true,
+      "miner_site": "127.0.0.42",
+      "link_s": 2.0,
+      "tab_processes": 5,
+      "mapped_tabs": 6,
+      "hot_cpu_pct": 16.0,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.42 (hidden tab)",
+      "named_sites": [
+        "127.0.0.42"
+      ],
+      "second_cpu_pct": 0.7,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 10.1,
+      "miner_tab_state": {
+        "visible": false,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.42 tab",
+      "close_s": 0.63,
+      "tabs_left": 5,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "window",
+      "tabs": 6,
+      "sibling": true,
+      "miner_site": "127.0.0.37",
+      "link_s": 3.0,
+      "tab_processes": 6,
+      "mapped_tabs": 6,
+      "hot_cpu_pct": 16.8,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.37 (tab)",
+      "named_sites": [
+        "127.0.0.37"
+      ],
+      "second_cpu_pct": 0.8,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 11.1,
+      "miner_tab_state": {
+        "visible": true,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.37 tab",
+      "close_s": 0.63,
+      "tabs_left": 5,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "foreground",
+      "tabs": 6,
+      "sibling": true,
+      "miner_site": "127.0.0.38",
+      "link_s": 2.0,
+      "tab_processes": 6,
+      "mapped_tabs": 6,
+      "hot_cpu_pct": 15.9,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.38 (tab)",
+      "named_sites": [
+        "127.0.0.38"
+      ],
+      "second_cpu_pct": 0.7,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 10.1,
+      "miner_tab_state": {
+        "visible": true,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.38 tab",
+      "close_s": 0.63,
+      "tabs_left": 5,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "background",
+      "tabs": 8,
+      "sibling": true,
+      "miner_site": "127.0.0.38",
+      "link_s": 2.0,
+      "tab_processes": 6,
+      "mapped_tabs": 8,
+      "hot_cpu_pct": 17.0,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.38 (hidden tab)",
+      "named_sites": [
+        "127.0.0.38"
+      ],
+      "second_cpu_pct": 0.7,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 10.1,
+      "miner_tab_state": {
+        "visible": false,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.38 tab",
+      "close_s": 0.65,
+      "tabs_left": 7,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "window",
+      "tabs": 8,
+      "sibling": true,
+      "miner_site": "127.0.0.15",
+      "link_s": 3.0,
+      "tab_processes": 8,
+      "mapped_tabs": 8,
+      "hot_cpu_pct": 17.5,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.15 (tab)",
+      "named_sites": [
+        "127.0.0.15"
+      ],
+      "second_cpu_pct": 0.8,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 11.1,
+      "miner_tab_state": {
+        "visible": true,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.15 tab",
+      "close_s": 0.42,
+      "tabs_left": 7,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "foreground",
+      "tabs": 6,
+      "sibling": false,
+      "miner_site": "127.0.0.25",
+      "link_s": 2.0,
+      "tab_processes": 6,
+      "mapped_tabs": 6,
+      "hot_cpu_pct": 14.8,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.25 (tab)",
+      "named_sites": [
+        "127.0.0.25"
+      ],
+      "second_cpu_pct": 0.7,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 10.1,
+      "miner_tab_state": {
+        "visible": true,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.25 tab",
+      "close_s": 0.62,
+      "tabs_left": 5,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "background",
+      "tabs": 6,
+      "sibling": true,
+      "miner_site": "127.0.0.38",
+      "link_s": 2.0,
+      "tab_processes": 6,
+      "mapped_tabs": 6,
+      "hot_cpu_pct": 16.4,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.38 (hidden tab)",
+      "named_sites": [
+        "127.0.0.38"
+      ],
+      "second_cpu_pct": 0.8,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 10.1,
+      "miner_tab_state": {
+        "visible": false,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.38 tab",
+      "close_s": 0.82,
+      "tabs_left": 5,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "window",
+      "tabs": 6,
+      "sibling": false,
+      "miner_site": "127.0.0.40",
+      "link_s": 3.0,
+      "tab_processes": 6,
+      "mapped_tabs": 6,
+      "hot_cpu_pct": 17.1,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.40 (tab)",
+      "named_sites": [
+        "127.0.0.40"
+      ],
+      "second_cpu_pct": 0.8,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 11.1,
+      "miner_tab_state": {
+        "visible": true,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.40 tab",
+      "close_s": 0.44,
+      "tabs_left": 5,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "foreground",
+      "tabs": 5,
+      "sibling": false,
+      "miner_site": "127.0.0.33",
+      "link_s": 2.0,
+      "tab_processes": 5,
+      "mapped_tabs": 5,
+      "hot_cpu_pct": 17.1,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.33 (tab)",
+      "named_sites": [
+        "127.0.0.33"
+      ],
+      "second_cpu_pct": 0.8,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 10.1,
+      "miner_tab_state": {
+        "visible": true,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.33 tab",
+      "close_s": 0.83,
+      "tabs_left": 4,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "background",
+      "tabs": 7,
+      "sibling": false,
+      "miner_site": "127.0.0.52",
+      "link_s": 2.0,
+      "tab_processes": 7,
+      "mapped_tabs": 7,
+      "hot_cpu_pct": 15.8,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.52 (hidden tab)",
+      "named_sites": [
+        "127.0.0.52"
+      ],
+      "second_cpu_pct": 0.7,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 10.1,
+      "miner_tab_state": {
+        "visible": false,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.52 tab",
+      "close_s": 0.62,
+      "tabs_left": 6,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "window",
+      "tabs": 6,
+      "sibling": false,
+      "miner_site": "127.0.0.6",
+      "link_s": 3.0,
+      "tab_processes": 6,
+      "mapped_tabs": 6,
+      "hot_cpu_pct": 16.7,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.6 (tab)",
+      "named_sites": [
+        "127.0.0.6"
+      ],
+      "second_cpu_pct": 0.8,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 11.1,
+      "miner_tab_state": {
+        "visible": true,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.6 tab",
+      "close_s": 0.43,
+      "tabs_left": 5,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "foreground",
+      "tabs": 5,
+      "sibling": false,
+      "miner_site": "127.0.0.48",
+      "link_s": 2.0,
+      "tab_processes": 5,
+      "mapped_tabs": 5,
+      "hot_cpu_pct": 15.3,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.48 (tab)",
+      "named_sites": [
+        "127.0.0.48"
+      ],
+      "second_cpu_pct": 0.7,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 10.1,
+      "miner_tab_state": {
+        "visible": true,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.48 tab",
+      "close_s": 0.43,
+      "tabs_left": 4,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "background",
+      "tabs": 6,
+      "sibling": false,
+      "miner_site": "127.0.0.20",
+      "link_s": 2.0,
+      "tab_processes": 6,
+      "mapped_tabs": 6,
+      "hot_cpu_pct": 16.0,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.20 (hidden tab)",
+      "named_sites": [
+        "127.0.0.20"
+      ],
+      "second_cpu_pct": 0.8,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 10.1,
+      "miner_tab_state": {
+        "visible": false,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.20 tab",
+      "close_s": 0.43,
+      "tabs_left": 5,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "window",
+      "tabs": 5,
+      "sibling": false,
+      "miner_site": "127.0.0.41",
+      "link_s": 3.0,
+      "tab_processes": 5,
+      "mapped_tabs": 5,
+      "hot_cpu_pct": 17.4,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.41 (tab)",
+      "named_sites": [
+        "127.0.0.41"
+      ],
+      "second_cpu_pct": 0.7,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 11.1,
+      "miner_tab_state": {
+        "visible": true,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.41 tab",
+      "close_s": 0.42,
+      "tabs_left": 4,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    },
+    {
+      "placement": "foreground",
+      "tabs": 6,
+      "sibling": true,
+      "miner_site": "127.0.0.49",
+      "link_s": 2.0,
+      "tab_processes": 6,
+      "mapped_tabs": 6,
+      "hot_cpu_pct": 14.9,
+      "hot_is_miner_process": true,
+      "named": "127.0.0.49 (tab)",
+      "named_sites": [
+        "127.0.0.49"
+      ],
+      "second_cpu_pct": 0.7,
+      "correct": true,
+      "unique_tab": true,
+      "time_to_name_s": 10.1,
+      "miner_tab_state": {
+        "visible": true,
+        "focused": false
+      },
+      "close_status": "succeeded",
+      "close_detail": "closed the 127.0.0.49 tab",
+      "close_s": 0.23,
+      "tabs_left": 5,
+      "miner_tab_gone": true,
+      "others_kept": true,
+      "hot_cpu_after_pct": 0.0
+    }
+  ],
+  "browser": "msedge",
+  "settings": {
+    "trials": 6,
+    "settle": 8.0,
+    "workers": 4,
+    "seed": 7
+  }
+}

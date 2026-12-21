@@ -274,3 +274,25 @@ def test_agent_download_hidden_served_or_linked(tmp_path):
 
     settings.agent_download_url = "https://example.com/WinSight-Agent-Setup.exe"
     assert client.get("/api/config").json()["agent_download"] == settings.agent_download_url
+
+
+def test_tab_commands_need_a_tab_and_carry_the_site(env):
+    client, _ = env
+    auth = register(client)
+    dev = enroll(client, auth)
+    did = dev["device_id"]
+    base = {"action": "close_tab", "pid": 501, "process_name": "chrome", "confirm": True}
+    assert client.post(f"/api/devices/{did}/commands", json=base, headers=auth).status_code == 422
+    r = client.post(f"/api/devices/{did}/commands", json={**base, "tab_id": 11, "site": "www.miner.test"},
+                    headers=auth)
+    assert r.status_code == 201 and r.json()["target"]["tab_id"] == 11
+    c = agent_post(client, dev, "/api/agent/heartbeat", {**HEARTBEAT, "ts": time.time()}).json()["commands"][0]
+    assert c["payload"]["target"]["site"] == "www.miner.test"
+    assert verify_command(load_public_key(dev["command_public_key"]), c["payload"], c["signature"])
+    # Heartbeats keep the tab names of browser processes.
+    hb = {**HEARTBEAT, "ts": time.time(), "top_processes": [
+        {"pid": 501, "name": "chrome", "role": "tab", "role_label": "Chrome tab",
+         "tab_label": "www.miner.test (hidden tab)", "tabs": [{"site": "www.miner.test", "tab_id": 11}]}]}
+    agent_post(client, dev, "/api/agent/heartbeat", hb)
+    top = client.get(f"/api/devices/{did}", headers=auth).json()["status"]["top_processes"][0]
+    assert top["tab_label"] == "www.miner.test (hidden tab)" and top["tabs"][0]["tab_id"] == 11

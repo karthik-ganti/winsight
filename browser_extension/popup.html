@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WinSight</title>
+<style>
+  body { font: 13px system-ui, "Segoe UI", sans-serif; margin: 0; width: 340px; color: #1d2433; }
+  header { background: #1f4fa3; color: #fff; padding: 10px 12px; font-weight: 600; }
+  main { padding: 10px 12px; }
+  .status { margin: 0 0 8px; }
+  .ok { color: #1a7f37; } .bad { color: #b42318; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 4px 2px; border-bottom: 1px solid #e5e8ef; }
+  th { font-size: 11px; color: #667085; font-weight: 600; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  .site { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .muted { color: #667085; font-size: 11px; }
+  button { font: inherit; font-size: 11px; padding: 1px 6px; cursor: pointer; }
+  label { display: flex; gap: 6px; align-items: flex-start; margin-top: 10px; }
+</style>
+</head>
+<body>
+<header>WinSight - busiest tabs</header>
+<main>
+  <p class="status" id="status">Checking the link to the WinSight agent...</p>
+  <div id="tabs"></div>
+  <label><input type="checkbox" id="titles">
+    <span>Also share page titles with WinSight<br><span class="muted">Off: only site names (e.g. www.youtube.com)
+      are shared. Incidents with the site name can be sent to your WinSight dashboard.</span></span></label>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>

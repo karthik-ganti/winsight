@@ -19,6 +19,7 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the design, label definitions and exper
 | `ml/` | Dataset builder, classical baselines (+SHAP, conformal), temporal deep models (LSTM/TCN) |
 | `server/` | FastAPI cloud API: accounts, device enrollment, incidents, alerts, signed remote commands |
 | `web/` | Progressive Web App dashboard served by the server |
+| `browser_extension/` | Optional Chrome / Edge extension that names the tab behind a busy browser process |
 | `protocol/` | Request signing (HMAC) and command signing (Ed25519) shared by agent and server |
 | `docs/` | Design document |
 
@@ -118,7 +119,34 @@ Build it (one-time setup in [packaging/build.ps1](packaging/build.ps1)):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Server https://<host>
-# -> build\installer\WinSight-Agent-Setup-0.6.0.exe (about 120 MB, includes the trained models)
+# -> build\installer\WinSight-Agent-Setup-0.7.0.exe (about 120 MB, includes the trained models)
+```
+
+## Browser extension: which tab is it?
+
+Browsers run each site's tabs in separate processes all called `chrome.exe` / `msedge.exe`, and
+from outside the browser WinSight can only say "Chrome tab process". The optional **WinSight Tab
+Monitor** extension ([browser_extension/](browser_extension/)) closes that gap:
+
+- For every tab it reports the site and, per frame, the browser's internal render-process id
+  (`chrome.webNavigation`). The tab process carries the same number in its command line
+  (`--renderer-client-id`), so the agent maps tabs to Windows processes exactly, not by timing.
+- The link is Chrome's native messaging: the browser starts `WinSightBrowserHost.exe`
+  ([agent/browser_host.py](agent/browser_host.py)), which exchanges small JSON files with the agent
+  in `%LOCALAPPDATA%\WinSight\browser`. Nothing listens on a port.
+- Incidents, attributions and process lists then say e.g. "High CPU use by www.example.com
+  (hidden tab) in chrome", and the dashboards offer **Close tab** / **Discard tab** for that one tab.
+- Privacy: site names only; page titles are opt-in in the popup; incognito tabs are skipped.
+
+Setup: the installer registers the helper (`winsight browser setup`); the user then loads the
+extension once (Developer mode > Load unpacked > `%LOCALAPPDATA%\Programs\WinSight\browser_extension`,
+see `HOW-TO-ADD.txt`). From a checkout: `python -m agent browser setup`, then load
+`browser_extension/` the same way. `python -m agent browser status` shows whether a browser is linked.
+
+Evaluation (separate browser instances with throwaway profiles, the user's browser is not touched):
+
+```powershell
+python -m ml.eval_tab_attribution --trials 6   # -> reports/tab_attribution.md
 ```
 
 ## Tests

@@ -7,6 +7,7 @@ Usage:
     python -m agent enroll --server URL --code CODE   # connect to a WinSight server
     python -m agent connect                          # the same, asking for the code
     python -m agent install | uninstall | status     # start hidden at every logon
+    python -m agent browser setup | remove | status  # link the browser extension (tab names)
 
 A custom --machine-id (also for enroll and install) replaces the PC's hostname in everything
 the agent records or sends, so a borrowed PC never shows up under its owner's name.
@@ -27,7 +28,7 @@ from . import paths, sysinfo
 from .collectors import EventLogCollector, ProcessCollector, ResponsivenessProbe, SystemCollector
 from .storage import Storage
 
-AGENT_VERSION = "0.6.0"  # 0.2: resume probe; 0.3: live engine + cloud; 0.4: browser roles; 0.5: installer; 0.6: offline dashboard + outbox
+AGENT_VERSION = "0.7.0"  # 0.2: resume probe; 0.3: live engine + cloud; 0.4: browser roles; 0.5: installer; 0.6: offline dashboard + outbox; 0.7: browser extension (tab names)
 log = logging.getLogger("agent")
 
 
@@ -187,6 +188,9 @@ def main(argv=None) -> None:
         return enroll_main(argv[1:])
     if argv[:1] == ["connect"]:
         return connect_main(argv[1:])
+    if argv[:1] == ["browser"]:
+        from .browser_setup import browser_main
+        return browser_main(argv[1:])
     if argv[:1] and argv[0] in ("install", "uninstall", "status"):
         from .autostart import autostart_main
         return autostart_main(argv)
@@ -270,6 +274,10 @@ def main(argv=None) -> None:
         if live_loop:
             live_loop.on_incident = cloud.submit_incident
         extra.append(cloud)
+
+    # Tabs behind browser processes, when the WinSight browser extension is linked (cheap otherwise).
+    from .browser_link import BrowserLoop
+    extra.append(BrowserLoop(stop, storage=storage))
 
     channels = ("System", "Application") + (("Security",) if args.security_log else ())
     events = EventLogCollector(channels)

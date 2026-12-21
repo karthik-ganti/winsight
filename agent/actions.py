@@ -4,7 +4,8 @@ A command from the cloud is executed only if ALL of these hold:
   1. Ed25519 signature verifies against the server key pinned at enrollment
   2. it is addressed to this device and has not expired
   3. its nonce has never been seen before (no replays)
-  4. the action is on the allowlist (suspend / resume / lower_priority / terminate)
+  4. the action is on the allowlist (suspend / resume / lower_priority / terminate, and
+     close_tab / discard_tab for one browser tab, done by the WinSight browser extension)
   5. the target PID still belongs to the same program (name + start time match)
   6. the target is not protected: OS-critical processes, security software,
      the desktop shell, the agent itself, or processes of other users / SYSTEM
@@ -19,7 +20,7 @@ from pathlib import Path
 import psutil
 
 from agent.browser import browser_family, browser_role, role_label
-from protocol import ALLOWED_ACTIONS, load_public_key, verify_command
+from protocol import ALLOWED_ACTIONS, TAB_ACTIONS, load_public_key, verify_command
 
 log = logging.getLogger("agent.actions")
 
@@ -31,6 +32,12 @@ PROTECTED = {
     "securityhealthsystray.exe", "smartscreen.exe", "audiodg.exe", "spoolsv.exe", "wudfhost.exe",
     "winsightagent.exe", "winsight.exe", "winsightdashboard.exe",
 }
+
+
+class ActionFailed(Exception):
+    def __init__(self, status: str, detail: str):
+        super().__init__(detail)
+        self.status, self.detail = status, detail
 
 
 class ProcessActions:
@@ -71,6 +78,12 @@ class ProcessActions:
         return True, "ok"
 
     def execute(self, action: str, target: dict) -> str:
+        if action in TAB_ACTIONS:  # the tab must still live in this process and show the same site
+            from agent.browser_link import LINK
+            status, detail = LINK.tab_command(action, target["pid"], target.get("tab_id"), target.get("site"))
+            if status != "succeeded":
+                raise ActionFailed(status, detail)
+            return detail
         root = psutil.Process(int(target["pid"]))
         root_name = root.name()  # read before acting: a terminated process has no name
         kids = []
@@ -185,6 +198,8 @@ class ActionExecutor(ProcessActions):
             detail = self.execute(payload["action"], payload["target"])
         except psutil.Error as exc:
             return {"status": "failed", "detail": f"{type(exc).__name__}: {exc}"}
+        except ActionFailed as exc:
+            return {"status": exc.status, "detail": exc.detail}
         result = {"status": "succeeded", "detail": detail}
         if self.recovery_probe and payload["action"] != "resume":
             time.sleep(self.settle_s)

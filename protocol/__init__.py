@@ -25,7 +25,9 @@ from cryptography.hazmat.primitives.serialization import (Encoding, NoEncryption
                                                           load_pem_public_key)
 
 REPLAY_WINDOW_S = 300
-ALLOWED_ACTIONS = ("suspend", "resume", "lower_priority", "terminate")
+# close_tab / discard_tab act on one browser tab through the WinSight browser extension.
+ALLOWED_ACTIONS = ("suspend", "resume", "lower_priority", "terminate", "close_tab", "discard_tab")
+TAB_ACTIONS = ("close_tab", "discard_tab")
 
 
 # ------------------------------------------------------------ requests -----

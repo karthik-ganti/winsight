@@ -1,7 +1,8 @@
-# PyInstaller build of WinSight: three programs sharing one folder.
-#   WinSightAgent.exe      background agent, no window (started at logon)
-#   winsight.exe           console tool: connect / enroll / status
-#   WinSightDashboard.exe  offline dashboard window for this PC (pywebview + WebView2)
+# PyInstaller build of WinSight: four programs sharing one folder.
+#   WinSightAgent.exe        background agent, no window (started at logon)
+#   winsight.exe             console tool: connect / enroll / status / browser setup
+#   WinSightDashboard.exe    offline dashboard window for this PC (pywebview + WebView2)
+#   WinSightBrowserHost.exe  browser link, started by Chrome / Edge for the WinSight extension
 # Build with packaging\build.ps1 (uses the clean .venv-build environment).
 from pathlib import Path
 
@@ -46,6 +47,12 @@ dash_a = Analysis([str(ROOT / "packaging" / "winsight_dashboard.py")],
                      + [(str(p), "desktop/ui") for p in (ROOT / "desktop" / "ui").glob("*.*")]
                      + [(str(ROOT / "web" / "style.css"), "web")]})
 
+# The browser helper needs only the standard library and psutil (small, starts fast).
+host_a = Analysis([str(ROOT / "packaging" / "winsight_browser_host.py")],
+                  **{**common, "datas": [], "binaries": [], "hiddenimports": [],
+                     "excludes": common["excludes"] + ["numpy", "pandas", "sklearn", "xgboost", "joblib",
+                                                       "scipy", "webview", "cryptography", "requests"]})
+
 exe_kw = dict(debug=False, bootloader_ignore_signals=False, strip=False, upx=False,
               version=str(ROOT / "packaging" / "version_info.txt"))
 agent_exe = EXE(PYZ(agent_a.pure), agent_a.scripts, [], exclude_binaries=True,
@@ -55,7 +62,12 @@ cli_exe = EXE(PYZ(cli_a.pure), cli_a.scripts, [], exclude_binaries=True,
 dash_exe = EXE(PYZ(dash_a.pure), dash_a.scripts, [], exclude_binaries=True,
                name="WinSightDashboard", console=False, **exe_kw)
 
+# Console program: the browser talks to it over stdin/stdout (it starts it without a window).
+host_exe = EXE(PYZ(host_a.pure), host_a.scripts, [], exclude_binaries=True,
+               name="WinSightBrowserHost", console=True, **exe_kw)
+
 COLLECT(agent_exe, agent_a.binaries, agent_a.datas,
         cli_exe, cli_a.binaries, cli_a.datas,
         dash_exe, dash_a.binaries, dash_a.datas,
+        host_exe, host_a.binaries, host_a.datas,
         strip=False, upx=False, name="WinSight")
