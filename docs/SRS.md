@@ -185,7 +185,7 @@ the response to its heartbeat.
 | ID | Category | Requirement | Measured so far |
 |---|---|---|---|
 | NFR-1 | Overhead | Agent CPU ≤ 2% average on a 16-thread laptop | 0.17% (collect only), 0.49% (with live inference) |
-| NFR-2 | Overhead | Agent RAM ≤ 150 MB collect-only; ≤ 400 MB with live ML | 44 MB; about 285 MB peak (built-in TreeSHAP instead of the shap package) |
+| NFR-2 | Overhead | Agent RAM ≤ 150 MB collect-only; ≤ 400 MB with live ML | 44 MB; about 285 MB peak working set (built-in TreeSHAP instead of the shap package). Committed memory (private bytes) was 1.3 GB on a 16-thread laptop because OpenBLAS/OpenMP reserve a buffer per CPU thread; limited to one thread in 0.7.1: about 350 MB |
 | NFR-3 | Latency | One live assessment (with explanation) ≤ 500 ms | 130–200 ms |
 | NFR-4 | Prediction quality | Early warning PR-AUC clearly above the threshold-rule baseline; median lead time ≥ 30 s; ≤ 2 false alarms per hour | 2 machines, 93 sessions: deployed hybrid 23/51 onsets, 23 s median lead (memory leaks 7/7 at 41 s), 1.1 false alarms/h; on an unseen machine 4/8 with 0 false alarms/h. XGBoost 29/51, 35 s, 2.0/h when the machine is in training, but 0/8 on an unseen machine (partly met: hybrid lead time below 30 s) |
 | NFR-5 | Diagnosis quality | Root-cause macro-F1 ≥ 0.80 on unseen sessions; conformal coverage ≥ 90% | 93 sessions, 2 machines: 0.988 (XGBoost, session-grouped; hidden mining tab 100%, heavy tab 99%); LAC coverage 88.5% ± 3.2%. On an unseen machine 0.68-0.94 and unstable (not met across machines) |

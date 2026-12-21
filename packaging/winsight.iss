@@ -10,7 +10,7 @@
 ; A silent uninstall keeps the data in %LOCALAPPDATA%\WinSight.
 
 #define AppName "WinSight"
-#define AppVersion "0.7.0"
+#define AppVersion "0.7.1"
 #ifndef DefaultServer
   #define DefaultServer ""
 #endif

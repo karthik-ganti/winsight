@@ -67,3 +67,20 @@ def test_frozen_defaults_are_json_safe(monkeypatch, tmp_path):
                 "cloud": str(paths.default_cloud_config()), "log": paths.default_log_file()}
     json.dumps(defaults)
     assert isinstance(paths.default_log_file(), str)
+
+
+def test_heartbeat_file_busy_does_not_crash(tmp_path, monkeypatch):
+    """A reader holding agent.heartbeat open made os.replace fail and stopped the agent (0.7.0)."""
+    import os
+
+    from agent import main as agent_main
+    calls = []
+
+    def busy_replace(src, dst):
+        calls.append(dst)
+        raise PermissionError(5, "Access is denied")
+
+    monkeypatch.setattr(os, "replace", busy_replace)
+    monkeypatch.setattr(agent_main.time, "sleep", lambda s: None)
+    agent_main._write_heartbeat(tmp_path / "agent.heartbeat", "m", "r", tmp_path / "x.db")
+    assert len(calls) == 5  # retried, then skipped without raising

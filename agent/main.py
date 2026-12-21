@@ -28,7 +28,7 @@ from . import paths, sysinfo
 from .collectors import EventLogCollector, ProcessCollector, ResponsivenessProbe, SystemCollector
 from .storage import Storage
 
-AGENT_VERSION = "0.7.0"  # 0.2: resume probe; 0.3: live engine + cloud; 0.4: browser roles; 0.5: installer; 0.6: offline dashboard + outbox; 0.7: browser extension (tab names)
+AGENT_VERSION = "0.7.1"  # 0.2: resume probe; 0.3: live engine + cloud; 0.4: browser roles; 0.5: installer; 0.6: offline dashboard + outbox; 0.7: browser extension (tab names); 0.7.1: one math thread (-1 GB commit)
 log = logging.getLogger("agent")
 
 
@@ -298,12 +298,15 @@ def main(argv=None) -> None:
     try:
         while not stop.is_set():
             stop.wait(5)
-            _write_heartbeat(heartbeat, args.machine_id, run_id, db_path)
-            if args.retention_hours and time.time() >= next_housekeeping:
-                next_housekeeping = time.time() + 3600
-                _housekeeping(storage, out_dir, db_path, args.retention_hours * 3600)
-            if not args.quiet:
-                _status(loops, storage, time.time() - t0, live_loop)
+            try:  # nothing in this bookkeeping may stop the agent (it ran unattended at logon)
+                _write_heartbeat(heartbeat, args.machine_id, run_id, db_path)
+                if args.retention_hours and time.time() >= next_housekeeping:
+                    next_housekeeping = time.time() + 3600
+                    _housekeeping(storage, out_dir, db_path, args.retention_hours * 3600)
+                if not args.quiet:
+                    _status(loops, storage, time.time() - t0, live_loop)
+            except Exception:  # noqa: BLE001
+                log.exception("main loop step failed; continuing")
             if args.duration and time.time() - t0 >= args.duration:
                 break
     except KeyboardInterrupt:
@@ -339,10 +342,18 @@ def _housekeeping(storage, out_dir: Path, current_db: Path, keep_s: float) -> No
 
 
 def _write_heartbeat(path: Path, machine_id: str, run_id: str, db_path: Path) -> None:
+    """Atomic replace. On Windows it fails while another program (the dashboard reading it, an
+    antivirus scan) has the file open; then retry briefly and otherwise skip this round."""
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps({"machine_id": machine_id, "run_id": run_id,
                                "db": str(db_path), "ts": time.time(), "pid": os.getpid()}))
-    os.replace(tmp, path)
+    for attempt in range(5):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            time.sleep(0.1 * (attempt + 1))
+    log.debug("heartbeat file busy; skipped this round")
 
 
 def _status(loops, storage, elapsed: float, live_loop=None) -> None:

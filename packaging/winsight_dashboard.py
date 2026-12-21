@@ -14,6 +14,10 @@ for name in ("stdout", "stderr"):
     if getattr(sys, name) is None:
         setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
 
+from agent.lowfootprint import limit_math_threads
+
+limit_math_threads()  # about 1 GB less committed memory on a 16-thread PC
+
 try:
     from desktop.app import main
     code = main()

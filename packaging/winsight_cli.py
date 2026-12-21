@@ -5,6 +5,10 @@
     winsight status                          is the background agent running?
     winsight                                 run the agent in this window (troubleshooting)
 """
-from agent.main import main
+from agent.lowfootprint import limit_math_threads
+
+limit_math_threads()
+
+from agent.main import main  # noqa: E402
 
 raise SystemExit(main())

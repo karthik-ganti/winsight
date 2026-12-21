@@ -29,6 +29,7 @@ log = logging.getLogger("agent.browser_link")
 FRESH_S = 20.0          # a snapshot older than this is ignored (browser closed or helper stopped)
 STALE_FILE_S = 3600.0   # leftovers of a helper that was killed are deleted after this
 _CLIENT_ID = re.compile(r"--renderer-client-id=(\d+)")
+NOT_SITES = {"", "about", "data", "blob", "javascript"}  # blank or script frames, not a site
 TAB_FIELDS = ("browser", "tab_id", "site", "title", "visible", "focused", "audible", "frame", "in_tab")
 
 
@@ -124,6 +125,8 @@ class BrowserLink:
                     if fr.get("main"):
                         by_pid.setdefault(pid, []).append(_tab_entry(snap, tab, "main"))
                     for site in fr.get("sites") or []:  # a frame of another site embedded in this tab
+                        if site in NOT_SITES:
+                            continue
                         if not fr.get("main") or site != tab.get("site"):
                             by_pid.setdefault(pid, []).append({**_tab_entry(snap, tab, "embedded"),
                                                                "site": site, "in_tab": tab.get("site")})

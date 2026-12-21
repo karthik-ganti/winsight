@@ -53,7 +53,7 @@ async function snapshot() {
       if (f.processId == null || f.processId < 0) continue;
       const p = byProc.get(f.processId) || { main: false, sites: new Set() };
       if (f.frameId === 0) p.main = true;
-      else if (siteOf(f.url)) p.sites.add(siteOf(f.url));
+      else if (siteOf(f.url) && !["about", "data", "blob", "javascript"].includes(siteOf(f.url))) p.sites.add(siteOf(f.url));
       byProc.set(f.processId, p);
     }
     const tab = {
