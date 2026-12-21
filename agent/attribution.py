@@ -120,8 +120,8 @@ def bottleneck(tl: pd.DataFrame, window: int = 60, network: bool = False) -> str
 
 def attribute(resource: str, procs: pd.DataFrame, own_pid: int | None = None, top: int = 3,
               services: dict[int, list[str]] | None = None, link=None, net_pids=None) -> dict:
-    """Top consumers of `resource` over the last 60 s, grouped by program name. For "network", only
-    programs in `net_pids` (those with remote connections) count: "other I/O" includes device I/O."""
+    """Top consumers of `resource` over the last 60 s, grouped by program name. "network" names no
+    program (`net_pids` is kept for callers): see the comment below."""
     out = {"resource": resource, "consumers": [], "text": ""}
     if procs is None or procs.empty:
         return out
@@ -134,9 +134,9 @@ def attribute(resource: str, procs: pd.DataFrame, own_pid: int | None = None, to
     if "other_bps" not in recent:
         recent = recent.assign(other_bps=0.0)
     if resource == "network":
-        recent = recent[recent.pid.isin(set(net_pids or ()))]
-        if recent.empty:
-            return out
+        # Windows' per-program "other I/O" misses socket traffic and counts device I/O (see
+        # ml/netwatch.lead_talker), so no program is named for network load.
+        return {**out, "text": "Heavy network use (Windows does not report which program)"}
     per_pid = recent.groupby(["pid", "name"], dropna=False).agg(
         cpu=("cpu_pct", "mean"), mem=("private_mb", "last"),
         io=("read_bps", "mean"), wio=("write_bps", "mean"), net=("other_bps", "mean")).reset_index()

@@ -1,0 +1,579 @@
+{
+  "generated": "2026-12-22 05:04",
+  "params": {
+    "upload_bps": 500000,
+    "upload_s": 60,
+    "upload_frac": 0.7,
+    "upload_ratio": 2.0,
+    "scan_ips": 30,
+    "scan_fail_ps": 1.0,
+    "scan_syn": 8,
+    "sweep_fail_ps": 20.0,
+    "flood_pps": 3000.0,
+    "flood_pkt_bytes": 400.0,
+    "flood_rx_tx": 3.0,
+    "flood_noport_ps": 500.0,
+    "flood_s": 20
+  },
+  "machines": [
+    "vm-net1",
+    "vm-net2"
+  ],
+  "detectors": {
+    "per_fault": {
+      "bot_upload": {
+        "sessions": 12,
+        "detected": 12,
+        "median_delay_s": 74.5
+      },
+      "scan_sim": {
+        "sessions": 12,
+        "detected": 12,
+        "median_delay_s": 15.5
+      }
+    },
+    "false_alarms": {
+      "calm": {
+        "hours": 2.37,
+        "upload": 0.0,
+        "scan": 0.0,
+        "flood": 0.0
+      },
+      "other faults": {
+        "hours": 1.19,
+        "upload": 0.0,
+        "scan": 0.0,
+        "flood": 0.0
+      },
+      "legitimate upload": {
+        "hours": 0.88,
+        "upload": 31.66,
+        "scan": 0.0,
+        "flood": 0.0
+      }
+    }
+  },
+  "diagnosis": {
+    "classes": [
+      "app_crash",
+      "cpu_runaway",
+      "disk_bottleneck",
+      "memory_leak",
+      "network_scan",
+      "normal",
+      "normal_heavy",
+      "resource_leak",
+      "suspicious",
+      "suspicious_upload"
+    ],
+    "folds": 5,
+    "n_features": {
+      "with network": 455,
+      "without network": 281
+    },
+    "with network": {
+      "macro_f1": 0.984,
+      "accuracy": 0.987,
+      "per_fault": {
+        "bot_upload": {
+          "windows": 427,
+          "correct": 0.944,
+          "most_confused_with": "normal"
+        },
+        "bulk_upload": {
+          "windows": 458,
+          "correct": 0.993,
+          "most_confused_with": "suspicious_upload"
+        },
+        "scan_sim": {
+          "windows": 470,
+          "correct": 1.0,
+          "most_confused_with": null
+        },
+        "suspicious_sim": {
+          "windows": 923,
+          "correct": 0.956,
+          "most_confused_with": "normal_heavy"
+        },
+        "heavy_workload": {
+          "windows": 999,
+          "correct": 0.988,
+          "most_confused_with": "normal"
+        },
+        "(baseline)": {
+          "windows": 7432,
+          "correct": 0.994,
+          "most_confused_with": "memory_leak"
+        }
+      }
+    },
+    "without network": {
+      "macro_f1": 0.986,
+      "accuracy": 0.987,
+      "per_fault": {
+        "bot_upload": {
+          "windows": 427,
+          "correct": 0.972,
+          "most_confused_with": "normal_heavy"
+        },
+        "bulk_upload": {
+          "windows": 458,
+          "correct": 1.0,
+          "most_confused_with": null
+        },
+        "scan_sim": {
+          "windows": 470,
+          "correct": 1.0,
+          "most_confused_with": null
+        },
+        "suspicious_sim": {
+          "windows": 923,
+          "correct": 0.959,
+          "most_confused_with": "normal_heavy"
+        },
+        "heavy_workload": {
+          "windows": 999,
+          "correct": 0.989,
+          "most_confused_with": "normal"
+        },
+        "(baseline)": {
+          "windows": 7432,
+          "correct": 0.994,
+          "most_confused_with": "memory_leak"
+        }
+      }
+    }
+  },
+  "gated": {
+    "bot_upload": {
+      "sessions": 12,
+      "sessions_with_alarm": 12,
+      "upload_rule_sessions": 12
+    },
+    "scan_sim": {
+      "sessions": 12,
+      "sessions_with_alarm": 12,
+      "upload_rule_sessions": 0
+    },
+    "bulk_upload": {
+      "sessions": 12,
+      "sessions_with_alarm": 2,
+      "upload_rule_sessions": 12
+    },
+    "none": {
+      "sessions": 31,
+      "sessions_with_alarm": 0,
+      "upload_rule_sessions": 0
+    },
+    "heavy_workload": {
+      "sessions": 26,
+      "sessions_with_alarm": 0,
+      "upload_rule_sessions": 0
+    },
+    "suspicious_sim": {
+      "sessions": 24,
+      "sessions_with_alarm": 0,
+      "upload_rule_sessions": 0
+    },
+    "disk_io": {
+      "sessions": 26,
+      "sessions_with_alarm": 0,
+      "upload_rule_sessions": 0
+    }
+  },
+  "transfer": {
+    "vm-net1": {
+      "macro_f1_all_classes": 0.847,
+      "per_fault_correct": {
+        "bot_upload": 0.898,
+        "bulk_upload": 1.0,
+        "scan_sim": 1.0,
+        "(baseline)": 1.0
+      }
+    },
+    "vm-net2": {
+      "macro_f1_all_classes": 0.901,
+      "per_fault_correct": {
+        "bot_upload": 1.0,
+        "bulk_upload": 0.992,
+        "scan_sim": 0.991,
+        "(baseline)": 1.0
+      }
+    }
+  },
+  "real_use": {
+    "20261221-230448": {
+      "hours": 6.05,
+      "user_active_share": 0.0,
+      "upload": 0,
+      "scan": 0,
+      "flood": 0,
+      "max_upload_mb_s": 0.86,
+      "max_remote_ips": 6.0,
+      "max_rx_pps": 3186
+    }
+  },
+  "sensitivity": [
+    {
+      "param": "upload_bps",
+      "value": 250000,
+      "detected": {
+        "bot_upload": "12/12",
+        "scan_sim": "12/12"
+      },
+      "false_alarms_per_h": {
+        "calm": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "other faults": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "legitimate upload": {
+          "upload": 31.66,
+          "scan": 0.0,
+          "flood": 0.0
+        }
+      }
+    },
+    {
+      "param": "upload_bps",
+      "value": 500000,
+      "detected": {
+        "bot_upload": "12/12",
+        "scan_sim": "12/12"
+      },
+      "false_alarms_per_h": {
+        "calm": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "other faults": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "legitimate upload": {
+          "upload": 31.66,
+          "scan": 0.0,
+          "flood": 0.0
+        }
+      }
+    },
+    {
+      "param": "upload_bps",
+      "value": 1000000,
+      "detected": {
+        "bot_upload": "12/12",
+        "scan_sim": "12/12"
+      },
+      "false_alarms_per_h": {
+        "calm": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "other faults": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "legitimate upload": {
+          "upload": 35.05,
+          "scan": 0.0,
+          "flood": 0.0
+        }
+      }
+    },
+    {
+      "param": "upload_bps",
+      "value": 2000000,
+      "detected": {
+        "bot_upload": "11/12",
+        "scan_sim": "12/12"
+      },
+      "false_alarms_per_h": {
+        "calm": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "other faults": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "legitimate upload": {
+          "upload": 33.92,
+          "scan": 0.0,
+          "flood": 0.0
+        }
+      }
+    },
+    {
+      "param": "scan_ips",
+      "value": 15,
+      "detected": {
+        "bot_upload": "12/12",
+        "scan_sim": "12/12"
+      },
+      "false_alarms_per_h": {
+        "calm": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "other faults": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "legitimate upload": {
+          "upload": 31.66,
+          "scan": 0.0,
+          "flood": 0.0
+        }
+      }
+    },
+    {
+      "param": "scan_ips",
+      "value": 30,
+      "detected": {
+        "bot_upload": "12/12",
+        "scan_sim": "12/12"
+      },
+      "false_alarms_per_h": {
+        "calm": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "other faults": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "legitimate upload": {
+          "upload": 31.66,
+          "scan": 0.0,
+          "flood": 0.0
+        }
+      }
+    },
+    {
+      "param": "scan_ips",
+      "value": 60,
+      "detected": {
+        "bot_upload": "12/12",
+        "scan_sim": "12/12"
+      },
+      "false_alarms_per_h": {
+        "calm": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "other faults": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "legitimate upload": {
+          "upload": 31.66,
+          "scan": 0.0,
+          "flood": 0.0
+        }
+      }
+    },
+    {
+      "param": "scan_fail_ps",
+      "value": 0.5,
+      "detected": {
+        "bot_upload": "12/12",
+        "scan_sim": "12/12"
+      },
+      "false_alarms_per_h": {
+        "calm": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "other faults": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "legitimate upload": {
+          "upload": 31.66,
+          "scan": 0.0,
+          "flood": 0.0
+        }
+      }
+    },
+    {
+      "param": "scan_fail_ps",
+      "value": 1.0,
+      "detected": {
+        "bot_upload": "12/12",
+        "scan_sim": "12/12"
+      },
+      "false_alarms_per_h": {
+        "calm": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "other faults": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "legitimate upload": {
+          "upload": 31.66,
+          "scan": 0.0,
+          "flood": 0.0
+        }
+      }
+    },
+    {
+      "param": "scan_fail_ps",
+      "value": 3.0,
+      "detected": {
+        "bot_upload": "12/12",
+        "scan_sim": "12/12"
+      },
+      "false_alarms_per_h": {
+        "calm": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "other faults": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "legitimate upload": {
+          "upload": 31.66,
+          "scan": 0.0,
+          "flood": 0.0
+        }
+      }
+    },
+    {
+      "param": "flood_pps",
+      "value": 1500,
+      "detected": {
+        "bot_upload": "12/12",
+        "scan_sim": "12/12"
+      },
+      "false_alarms_per_h": {
+        "calm": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "other faults": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "legitimate upload": {
+          "upload": 31.66,
+          "scan": 0.0,
+          "flood": 0.0
+        }
+      }
+    },
+    {
+      "param": "flood_pps",
+      "value": 3000,
+      "detected": {
+        "bot_upload": "12/12",
+        "scan_sim": "12/12"
+      },
+      "false_alarms_per_h": {
+        "calm": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "other faults": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "legitimate upload": {
+          "upload": 31.66,
+          "scan": 0.0,
+          "flood": 0.0
+        }
+      }
+    },
+    {
+      "param": "flood_pps",
+      "value": 6000,
+      "detected": {
+        "bot_upload": "12/12",
+        "scan_sim": "12/12"
+      },
+      "false_alarms_per_h": {
+        "calm": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "other faults": {
+          "upload": 0.0,
+          "scan": 0.0,
+          "flood": 0.0
+        },
+        "legitimate upload": {
+          "upload": 31.66,
+          "scan": 0.0,
+          "flood": 0.0
+        }
+      }
+    }
+  ],
+  "attribution": {
+    "bot_upload": {
+      "kind": "upload",
+      "steps": 483,
+      "busiest_right": 412,
+      "named_right": 0,
+      "first_right": 414,
+      "in_list": 472,
+      "list_len": 1228
+    },
+    "bulk_upload": {
+      "kind": "upload",
+      "steps": 499,
+      "busiest_right": 410,
+      "named_right": 0,
+      "first_right": 412,
+      "in_list": 498,
+      "list_len": 1309
+    },
+    "scan_sim": {
+      "kind": "scan",
+      "steps": 509,
+      "busiest_right": 341,
+      "named_right": 509,
+      "first_right": 0,
+      "in_list": 0,
+      "list_len": 818
+    }
+  },
+  "notes": [
+    "Lab traffic never left the lab: uploads went to the lab peer, the scan probed the peer and unused addresses of the lab's own subnet, and no flood was ever sent from or to a cloud machine (AWS forbids flood tests, even against your own instances).",
+    "packet_flood needs a second machine on a home network; it is implemented (injector packet_flood, injector peer --allow-flood) but its sessions are only included when recorded.",
+    "Lab uploads and scans come from two Windows Server VMs (the account's vCPU limit allowed two); the older recordings of the other machines have no network signals and contribute the other causes.",
+    "Per-program network traffic is estimated from Windows' per-process 'other I/O' counter, counted only for programs holding connections to remote addresses (no administrator rights or packet capture). That counter misses much socket traffic and includes device I/O (section 7): a loopback test counted 1 MB of a 30 MB single send and 4 MB of 30 MB sent in 64 KB pieces, but all of it in 1 MB pieces.",
+    "Only counts are recorded; remote addresses are kept in memory for one minute to count them and are never stored or sent."
+  ]
+}

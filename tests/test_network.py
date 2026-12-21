@@ -16,7 +16,7 @@ MB = 1024 ** 2
 
 def timeline(n=180, **cols) -> pd.DataFrame:
     base = {"net_sent_bps": 20_000.0, "net_recv_bps": 60_000.0, "top_remote_ips_60s": 4.0, "tcp_fail_ps": 0.0,
-            "top_syn": 0.0, "nic_rx_pps": 80.0, "udp_noport_ps": 0.0, "intr_pct": 0.5, "dpc_pct": 0.3,
+            "top_syn": 0.0, "nic_rx_pps": 80.0, "nic_tx_pps": 60.0, "udp_noport_ps": 0.0, "intr_pct": 0.5, "dpc_pct": 0.3,
             "user_idle_s": 5.0}
     base.update(cols)
     return pd.DataFrame({k: np.full(n, float(v)) for k, v in base.items()}, index=np.arange(n))
@@ -53,6 +53,9 @@ def test_upload_scan_flood_detected_with_reasons():
     assert nw.kinds(fl) == ["flood"] and "20% of the CPU" in nw.reasons(fl)[0]
     # a big download has as many packets but full-size ones: not a flood
     assert not nw.detect(timeline(nic_rx_pps=8_000, net_recv_bps=8_000 * 1400)).flood.iloc[-1]
+    # a fast upload brings back thousands of tiny acknowledgements (19,500/s in the lab): not a flood
+    assert not nw.detect(timeline(nic_rx_pps=19_500, nic_tx_pps=12_000, net_recv_bps=19_500 * 60,
+                                  net_sent_bps=6.8 * MB)).flood.iloc[-1]
 
 
 def talkers_frames():
@@ -77,11 +80,27 @@ def test_talkers_ignore_programs_without_remote_peers():
     procs, net = talkers_frames()
     t = nw.talkers(procs, net)
     assert [x["name"] for x in t] == ["backup.exe", "svc_ab12.pyw"]  # driver "other I/O" is not traffic
-    assert nw.lead_talker(t, "upload")["pid"] == 10
     assert nw.lead_talker(t, "scan")["pid"] == 20
     assert nw.lead_talker(t, "flood") is None  # packets come from another machine
     at = attribution.attribute("network", procs, own_pid=1, net_pids={10, 20})
-    assert at["consumers"][0]["name"] == "backup.exe" and at["text"].startswith("Heavy network use by backup.exe")
+    assert at["consumers"] == [] and at["text"] == "Heavy network use (Windows does not report which program)"
+
+
+def test_upload_lists_candidates_instead_of_naming_one():
+    """Windows' per-program 'other I/O' misses socket traffic (lab: 0.8 KB/s for a 2.5 MB/s upload)
+    and counts device I/O: an upload never names (and offers to end) one program."""
+    procs, net = talkers_frames()
+    t = nw.talkers(procs, net)
+    assert nw.lead_talker(t, "upload") is None
+    assert nw.lead_talker(t, "scan")["pid"] == 20  # scans come from the connection table
+    assert nw.upload_candidates(t) == ["backup.exe"]  # held a connection; pid 20 only half-open
+    own = [dict(t[0], name="WinSightAgent.exe")]
+    assert nw.upload_candidates(own) == [] and nw.lead_talker(own, "scan") is None
+    inc = {"kind": "network", "cause": "suspicious_upload", "confidence": 0.95, "uncertain": False,
+           "net_reasons": ["the PC sent 2.5 MB/s out for the last minute"],
+           "evidence": {"network": {"candidates": ["pythonw.exe", "OneDrive.exe"]}}}
+    assert summary_text(inc).endswith("Programs connected to other computers, most likely first: pythonw.exe, "
+                                      "OneDrive.exe (Windows does not report which one sent the data).")
 
 
 def test_network_incident_opens_without_slowdown(tmp_path):
@@ -104,6 +123,18 @@ def test_network_incident_opens_without_slowdown(tmp_path):
     assert inc["summary"].startswith("Unusual network activity: one program contacted 140 different addresses")
     assert "Likely cause: network scan (90% confidence). Program: pythonw.exe." in inc["summary"]
     assert "140 addresses in one minute" in inc["recommendations"][0]
+
+
+def test_upload_alarm_needs_a_minute_of_agreement(tmp_path):
+    """Backups look like a suspicious upload for a few evaluations; a real one stays suspicious."""
+    eng = Engine(tmp_path, LiveBuffer())
+    for _ in range(11):
+        assert eng.net_alarm(["upload"], "suspicious_upload") == (False, False)
+    assert eng.net_alarm(["upload"], "normal_heavy") == (False, False)  # streak broken
+    for _ in range(11):
+        eng.net_alarm(["upload"], "suspicious_upload")
+    assert eng.net_alarm(["upload"], "suspicious_upload") == (True, True)
+    assert eng.net_alarm(["scan"], "normal") == (True, False)  # scans alarm at once
 
 
 def test_upload_needs_the_model_to_agree():

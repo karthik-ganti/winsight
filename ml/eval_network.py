@@ -12,11 +12,15 @@
 4. New machine: leave one lab VM out (trained on every other machine).
 5. Real use: false-alarm episodes per hour of each rule on ordinary recordings.
 6. Sensitivity of detection and false alarms to the main thresholds.
+7. Which program the incident names, every 5 s of the upload and scan sessions, against the
+   process the injector started (raw recordings in data/raw, labels in data/labels).
 
 Writes reports/network_eval.md and .json.
 """
 import argparse
+import glob
 import json
+import sqlite3
 import time
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -204,6 +208,46 @@ def real_use_eval(paths: list[str], p: nw.NetParams) -> dict:
     return out
 
 
+ATTR_FAULTS = {"bot_upload": "upload", "bulk_upload": "upload", "scan_sim": "scan"}
+
+
+def attribution_eval(machines: list[str], raw="data/raw", labels="data/labels") -> dict:
+    """Is the program the incident points at the one the injector started? Every 5 s from one
+    minute into the fault. Scans: the named program (nw.lead_talker). Uploads: the busiest
+    program by measured traffic (first version), and the deployed ranked list (nw.upload_candidates)."""
+    res = {}
+    for m in machines:
+        sess = [json.loads(l) for l in open(Path(labels) / f"{m}.jsonl", encoding="utf-8")]
+        for db in sorted(glob.glob(str(Path(raw) / m / "*.db"))):
+            c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            procs = pd.read_sql("select ts, pid, name, other_bps from processes", c)
+            netp = pd.read_sql("select * from net_procs", c)
+            c.close()
+            for s in sess:
+                kind = ATTR_FAULTS.get(s["fault"])
+                if not kind or s.get("failed") or s.get("aborted"):
+                    continue
+                pids = {x["pid"] for x in s.get("pids") or []}
+                r = res.setdefault(s["fault"], {"kind": kind, "steps": 0, "busiest_right": 0, "named_right": 0,
+                                                "first_right": 0, "in_list": 0, "list_len": 0})
+                for t in np.arange(s["fault_start"] + 60, s["fault_end"], 5.0):
+                    w = lambda df: df[(df.ts > t - 60) & (df.ts <= t)]
+                    tlk = nw.talkers(w(procs), w(netp))
+                    if not tlk:
+                        continue
+                    r["steps"] += 1
+                    names = {x["name"] for x in tlk if x["pid"] in pids}
+                    busiest = max(tlk, key=lambda x: (x["net_bps"] or 0, x["remote_ips_60s"]))
+                    r["busiest_right"] += busiest["pid"] in pids
+                    lead = nw.lead_talker(tlk, kind)
+                    r["named_right"] += bool(lead and lead["pid"] in pids)
+                    cands = nw.upload_candidates(tlk)
+                    r["first_right"] += bool(cands and cands[0] in names)
+                    r["in_list"] += bool(names & set(cands))
+                    r["list_len"] += len(cands)
+    return res
+
+
 def sensitivity(tl: pd.DataFrame) -> list[dict]:
     base = nw.NetParams()
     grid = [("upload_bps", [250_000, 500_000, 1_000_000, 2_000_000]), ("scan_ips", [15, 30, 60]),
@@ -248,11 +292,17 @@ def write_report(res: dict, path: Path) -> None:
         L.append(f"| {f} | {x['windows']} | {x['correct']:.0%} | {y.get('correct', 0):.0%} | {x['most_confused_with'] or '-'} |")
     L += ["", "## 3. Deployed alarm (rule + diagnosis)", "",
           "An upload raises an alarm only when the model also diagnoses a suspicious upload; scans and floods "
-          "raise one by the rule alone. Sessions with at least one alarm during the fault:", "",
+          "raise one by the rule alone. Sessions with at least one alarm during the fault (out-of-fold "
+          "diagnosis, 10 s persistence, only the windows of section 2, which skip the start of each fault):", "",
           "| injected fault | sessions | with an alarm | upload rule fired |", "|---|---|---|---|"]
     for f, x in res["gated"].items():
         L.append(f"| {f} | {x['sessions']} | {x['sessions_with_alarm']} | {x['upload_rule_sessions']} |")
-    L += ["", "## 4. A machine the model has never seen", ""]
+    L += ["", "This table understates false alarms on legitimate uploads: replaying the lab recordings through the "
+          "live agent (every 5 s, all windows) with a 10 s persistence alarmed on 6 of 12 backups, because the "
+          "start of an upload looks suspicious to the model. The agent therefore requires the diagnosis to agree "
+          "for one minute (agent/live.py UPLOAD_CONFIRM): 0 of 12 backups, 12 of 12 hidden uploads, median "
+          "125 s after the upload started (docs/DESIGN.md).", ""]
+    L += ["## 4. A machine the model has never seen", ""]
     for m, x in res["transfer"].items():
         if "skipped" in x:
             L.append(f"- {m}: {x['skipped']}")
@@ -272,6 +322,24 @@ def write_report(res: dict, path: Path) -> None:
         fa = r["false_alarms_per_h"].get("calm", {})
         L.append(f"| {r['param']} | {r['value']} | {', '.join(f'{k} {v}' for k, v in r['detected'].items())} | "
                  f"{fa.get('upload')}/{fa.get('scan')}/{fa.get('flood')} |")
+    if res.get("attribution"):
+        L += ["", "## 7. Which program the incident points at", "",
+              "Every 5 s from one minute into each fault, against the process the injector started. A scan names "
+              "one program (from the connection table). An upload lists up to three programs that held a "
+              "connection all minute, the one with the most measured traffic first, and names none: *busiest* "
+              "shows how often naming that first program would have been right.", "",
+              "| fault | checks | scan: program named right | upload: busiest right | upload: uploader in the list | list length |",
+              "|---|---|---|---|---|---|"]
+        for f, x in res["attribution"].items():
+            n = x["steps"] or 1
+            if x["kind"] == "scan":
+                L.append(f"| {f} | {x['steps']} | {x['named_right'] / n:.0%} | - | - | - |")
+            else:
+                L.append(f"| {f} | {x['steps']} | - | {x['first_right'] / n:.0%} | {x['in_list'] / n:.0%} | "
+                         f"{x['list_len'] / n:.1f} |")
+        L += ["", "Windows' per-program 'other I/O' counter is no measure of network traffic: it missed most of the "
+              "lab uploads and counts device I/O (a svchost showed 60-144% of the PC's whole upload), so an "
+              "upload incident never names one program or offers to end it."]
     L += ["", "## Notes and limits", "", *[f"- {n}" for n in res["notes"]], ""]
     path.write_text("\n".join(L), encoding="utf-8")
 
@@ -303,6 +371,8 @@ def main(argv=None) -> None:
     res["real_use"] = real_use_eval(args.real, p) if args.real else {}
     print("sensitivity ...")
     res["sensitivity"] = sensitivity(tl)
+    print("attribution ...")
+    res["attribution"] = attribution_eval(res["machines"])
     res["notes"] = [
         "Lab traffic never left the lab: uploads went to the lab peer, the scan probed the peer and unused "
         "addresses of the lab's own subnet, and no flood was ever sent from or to a cloud machine "
@@ -312,7 +382,9 @@ def main(argv=None) -> None:
         "Lab uploads and scans come from two Windows Server VMs (the account's vCPU limit allowed two); the "
         "older recordings of the other machines have no network signals and contribute the other causes.",
         "Per-program network traffic is estimated from Windows' per-process 'other I/O' counter, counted only "
-        "for programs holding connections to remote addresses (no administrator rights or packet capture).",
+        "for programs holding connections to remote addresses (no administrator rights or packet capture). "
+        "That counter misses much socket traffic and includes device I/O (section 7): a loopback test counted "
+        "1 MB of a 30 MB single send and 4 MB of 30 MB sent in 64 KB pieces, but all of it in 1 MB pieces.",
         "Only counts are recorded; remote addresses are kept in memory for one minute to count them and are "
         "never stored or sent.",
     ]

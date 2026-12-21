@@ -10,6 +10,7 @@ used for training (ml.dataset), scores it, and maintains incidents:
 """
 import json
 import logging
+import os
 import threading
 import time
 import uuid
@@ -176,6 +177,9 @@ class TeeStorage:
         return getattr(self.storage, name)
 
 
+UPLOAD_CONFIRM = 12  # evaluations (5 s apart) of "upload + suspicious upload" before an alarm
+
+
 class Engine:
     def __init__(self, model_dir: Path, buffer: LiveBuffer, window: int = 60,
                  warn_risk: float = 0.7, abstain_conf: float = 0.6):
@@ -197,6 +201,7 @@ class Engine:
         self.incident: dict | None = None
         self._high_streak = 0
         self._net_streak = 0
+        self._upload_streak = 0
         self._healthy_since: float | None = None
         self.last: dict = {}
 
@@ -205,6 +210,17 @@ class Engine:
         return self.ew is not None and self.rc is not None
 
     # ------------------------------------------------------------- scoring --
+    def net_alarm(self, net_kinds: list[str], cause: str) -> tuple[bool, bool]:
+        """(alarm, upload confirmed). Scans and floods are abnormal by themselves. An upload alone is
+        no alarm (backups, cloud sync): the model's top cause must be a suspicious upload for
+        UPLOAD_CONFIRM evaluations in a row (one minute, the upload rule's own window). Lab replay:
+        2 evaluations alarmed on 6 of 12 legitimate backups, a minute on none, and every hidden
+        upload was still caught (median 125 s instead of 75 s)."""
+        up = bool("upload" in (net_kinds or []) and cause in nw.NETWORK_CAUSES)
+        self._upload_streak = self._upload_streak + 1 if up else 0
+        confirmed = self._upload_streak >= UPLOAD_CONFIRM
+        return bool(set(net_kinds or []) & {"scan", "flood"}) or confirmed, confirmed
+
     def assess(self) -> dict | None:
         run = self.buffer.frames()
         run["meta"] = {}
@@ -260,11 +276,7 @@ class Engine:
         a["net_kinds"], a["net_reasons"] = nw.kinds(nrow), nw.reasons(nrow)
         a["net"] = {k: _f(nrow.get(k)) for k in ("up_bps", "down_bps", "rx_pps", "remote_ips", "fail_ps",
                                                   "net_cpu_pct")}
-        cands = set(a.get("candidates") or [a["cause"]])
-        # An upload alone is no alarm (backups, cloud sync): the model must also see a suspicious upload.
-        # Scans and floods are abnormal by themselves.
-        a["net_alarm"] = bool(set(a["net_kinds"]) & {"scan", "flood"}
-                              or (a["net_kinds"] and cands & set(nw.NETWORK_CAUSES)))
+        a["net_alarm"], a["upload_confirmed"] = self.net_alarm(a["net_kinds"], a["cause"])
         a["state"] = ("incident" if a["slow"] or a["exhausted"]
                       else "warning" if a["early_alarm"] or a["net_alarm"] else "ok")
         a["_X_rc"], a["_k"], a["_X_ew"] = X_rc, k, X_ew
@@ -334,7 +346,8 @@ class Engine:
         now = a["ts"]
         self._high_streak = self._high_streak + 1 if a.get("early_alarm", a["risk"] >= self.warn_risk) else 0
         self._net_streak = self._net_streak + 1 if a.get("net_alarm") else 0
-        net_active = self._net_streak >= 2
+        # scans / floods: 2 evaluations in a row; an upload is already confirmed over a minute
+        net_active = self._net_streak >= (1 if a.get("upload_confirmed") else 2)
         active = (a["slow"] or a["exhausted"] or net_active
                   or self._high_streak >= int(self.meta.get("alarm_persist", 2)))
         if active:
@@ -385,6 +398,10 @@ class Engine:
                     log.exception("SHAP explanation failed")
                 top = a["evidence"].get("top_process") or {}
                 proc = top.get("name", "a process")
+                cands = (a["evidence"].get("network") or {}).get("candidates") or []
+                if not top and cands:
+                    proc = ("one of these programs (" + ", ".join(cands) + ")" if len(cands) > 1
+                            else f"probably {cands[0]}")
                 site = next((t["site"] for t in top.get("tabs") or [] if t.get("frame") == "main"), None)
                 key = a["cause"]
                 net_kind = (inc.get("net_kinds") or [None])[0]
@@ -432,6 +449,10 @@ def summary_text(inc: dict) -> str:
         top = (inc.get("evidence") or {}).get("top_process") or {}
         name = top.get("name")
         src = f" Program: {name}{' (' + top['tab_label'] + ')' if top.get('tab_label') else ''}." if name else ""
+        cands = ((inc.get("evidence") or {}).get("network") or {}).get("candidates") or []
+        if not name and cands:
+            src = (f" Programs connected to other computers, most likely first: {', '.join(cands)}"
+                   " (Windows does not report which one sent the data).")
         if inc.get("cause") in nw.NETWORK_CAUSES and not inc.get("uncertain"):
             return f"{what}. Likely cause: {cause} ({conf:.0%} confidence).{src}"
         if inc.get("uncertain"):
@@ -468,9 +489,14 @@ def network_evidence(a: dict, procs: pd.DataFrame) -> None:
     ev = a["evidence"]
     ev["network"] = {**(a.get("net") or {}), "kinds": a.get("net_kinds") or [],
                      "reasons": a.get("net_reasons") or [], "talkers": a.get("net_talkers") or []}
-    lead = nw.lead_talker(a.get("net_talkers") or [], kind)
+    tlk = a.get("net_talkers") or []
+    lead = nw.lead_talker(tlk, kind, own_pid=os.getpid())
     if lead is None:
-        if kind == "flood":
+        if kind == "upload":
+            # Windows does not report which program sent the data: list the candidates instead of
+            # naming (and offering to end) the wrong one (see nw.lead_talker).
+            ev["network"]["candidates"] = nw.upload_candidates(tlk, own_pid=os.getpid())
+        if kind in ("flood", "upload"):
             ev.pop("top_process", None)
             ev.pop("process_group", None)
         return

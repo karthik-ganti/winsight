@@ -27,6 +27,14 @@ web/        PWA dashboard: live status, incident timeline, actions           (Re
 | `proc_events` | 2 s | process start (exe, command line, parent) and exit |
 | `events` | 5 s | System and Application event log records (provider, ID, level, message) |
 | `probe` | 2 s | responsiveness probe: compute, I/O+fsync, 32 MiB alloc, process spawn latency |
+| `network` | 2 s | (agent >= 0.8) TCP established / failed / reset / new connections per second, retransmissions, UDP datagrams to closed ports, packets per second in and out of the network cards, % interrupt and % DPC time, connection counts, most remote addresses of one program in 60 s, most unanswered attempts of one program |
+| `net_procs` | 2 s | (agent >= 0.8) the 8 programs with the most remote addresses / unanswered attempts / connections: counts only |
+
+`processes` also records each process's "IO Other Bytes/sec" (agent >= 0.8): Windows counts socket
+traffic there, not as file reads or writes (a 50 MB send showed up as 57 MB of "other" I/O), so it
+is the per-program network rate. Drivers' device I/O is counted there as well, so it is used only for
+programs that hold connections to remote addresses. Remote addresses are held in memory for one
+minute to count them; they are never written or sent.
 
 Process data uses the PDH `Process V2(*)` counter set, about 20 ms per sample.
 Per-process psutil calls cost about 1 s of CPU per sample on Windows.
@@ -202,6 +210,49 @@ laptop 1 (3 × hidden mining tab, 3 × heavy foreground tab, 3 × normal). Table
 Next steps: a third (and fourth) machine; browser faults on laptop 2; per-process I/O totals instead
 of top-K statistics; a trend detector for disk-space and handle exhaustion.
 
+### Network watch (22 Dec 2026: 2 network lab VMs, 60 sessions; 9 machines, 253 sessions, 27,500 windows)
+
+Lab round 3: two Windows Server VMs (2025 and 2022) and a Linux lab peer in an isolated subnet, 30
+sessions each (hidden upload, backup-style upload, scan, 6 each; calm, heavy work, hidden CPU
+program, disk load, 3 each); no session failed. Tables: `reports/network_eval.md`,
+`reports/baselines.md`, `reports/cross_machine.md`.
+
+* **Network attacks do not slow the PC.** The scan never slowed the VM (0% of windows degraded) and
+  the hidden upload barely (3%): the slowdown-driven incidents would never have seen them, which is
+  why three rules open a network incident on their own.
+* **Rules.** Hidden upload detected in 12/12 sessions (median 74 s: the rule averages a minute),
+  scan 12/12 (median 16 s). No rule fired in 2.4 h of calm lab time, 1.2 h of the other faults, or
+  6 h of a night on laptop 1, which included a 130 MB upload to the cloud: its acknowledgements
+  arrived at 3,186 packets/s, above the flood threshold, and only the "receives 3x more than it
+  sends" condition kept that from looking like a flood. The upload rule fires on every backup, by design.
+* **Diagnosis.** Root cause macro-F1 stays 0.984 with the two new classes (10 classes); hidden
+  upload 94% of windows (else "normal"), scan 100%, backup upload → `normal_heavy` 99%. The
+  network counters do not improve it (0.984 with, 0.986 without; hidden upload 94% vs 97%): the
+  model recognises the uploader by its process (hidden, started from %TEMP%), as for the hidden CPU
+  program. The network features are what the *rules* need.
+* **Upload alarm = rule + diagnosis, held for a minute.** Replaying the recordings through the live
+  agent showed that the first evaluations of a backup often look suspicious. With the 10 s
+  persistence used for scans, 6 of 12 backups raised an alarm (the offline table, 2 of 12, skipped
+  the start of each fault). Requiring the diagnosis to agree for one minute, the upload rule's own
+  window: 0 of 12 backups, 12 of 12 hidden uploads, median 125 s. Persistence 4 / 8 evaluations: 4 /
+  2 backups. Measured on the training sessions with the final model, so optimistic.
+* **Which program.** Windows' per-process "other I/O" is not a measure of network traffic: a hidden
+  upload of 2.5 MB/s showed 0.8 KB/s, a loopback test counted 1 MB of one 30 MB send (all of it in
+  1 MB pieces), and a svchost showed 60-144% of the PC's whole upload (device I/O). Scans are named
+  from the connection table (right in 100% of checks). Uploads list the programs that held a
+  connection all minute, busiest first (the uploader is first 83-86% of the time and in the list
+  98-100%), and name none, so the dashboard never offers to end the wrong program.
+* **Early warning** fell from PR-AUC 0.611 to 0.535 (onsets warned 78% → 74%, false alarms 4.3 →
+  3.9/h). An ablation separates the causes: without network features 0.552 on the same data, and on
+  the old 7 machines the empty network columns alone move it 0.611 → 0.597 (random variation), so
+  the drop comes mainly from the new VMs' slowdowns, which are harder to predict; F1 is the same
+  with and without network features (0.554).
+* **New machine.** Trained on the other 8 machines, vm-net1 / vm-net2 reach macro-F1 0.985 / 0.904
+  (normalised features); laptop 1 0.770 (0.792 before).
+* **Limits.** No flood data: AWS forbids flood tests even between your own instances, so
+  `packet_flood` needs a second PC on a home LAN (`python -m injector peer --allow-flood`). Two VMs
+  only (account vCPU limit), both Windows Server; uploads went to a peer in the same subnet.
+
 ## 4. Root-cause classes
 
 | Injector fault | Root-cause label | Notes |
@@ -216,6 +267,16 @@ of top-K statistics; a trend detector for disk-space and handle exhaustion.
 | `suspicious_sim` | `suspicious` | harmless simulation: hidden `pythonw` script in %TEMP%, duty-cycled CPU, beacons to a closed localhost port |
 | `browser_miner_sim` | `suspicious` | harmless simulation of a hidden mining tab: a minimised Edge window (temporary profile) runs a duty-cycled JavaScript hashing loop in Web Workers, page served from 127.0.0.1 |
 | `browser_heavy` | `normal_heavy` | the same page in a foreground window the user is looking at (legitimate heavy web app) |
+| `bot_upload` | `suspicious_upload` | harmless data-theft imitation: hidden `pythonw` script in %TEMP% sends random data to the lab peer (0.6-3 MB/s, new connection every 30 s) |
+| `bulk_upload` | `normal_heavy` | **legitimate** backup-style upload by the injector itself: reads a local file, uploads it in 20-120 MB "files" (2-8 MB/s) |
+| `scan_sim` | `network_scan` | hidden script tries 5-50 connections per second to the lab peer's ports and unused addresses of the lab subnet, giving up after 3 s |
+| `packet_flood` | `network_flood` | the lab peer floods this PC with small UDP packets (3,000-40,000 per second); home LAN only, refused on cloud VMs |
+
+Network incidents are opened by three transparent rules (`ml/netwatch.py`: upload, scan, flood),
+because network abuse often does not slow the PC and the slowdown-driven state machine would never
+see it. The model then diagnoses the cause. An upload is only an alarm when the diagnosis is
+`suspicious_upload` (its top cause, not merely a candidate in an uncertain set) for one minute:
+legitimate uploads look the same to a rate rule, and their first seconds can look suspicious.
 
 The diagnosis outputs **uncertain** when calibrated confidence is below a
 threshold, or when the conformal prediction set has more than one class.

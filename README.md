@@ -160,10 +160,12 @@ Network attacks often do not slow a PC, so WinSight watches the network separate
 - Three rules open a **network** incident even without a slowdown: a sustained **upload**
   (>= 0.5 MB/s for a minute, mostly sending), **scan-like** behaviour (one program contacting many
   addresses while its connections fail), and a **packet flood** (thousands of small packets per
-  second). An upload is only an alarm when the root-cause model also says "suspicious upload",
-  because backups and cloud sync upload too.
-- The incident names the program ("svc_1a2b.pyw sent 2.4 MB/s for the last minute while nobody was
-  using the PC"), and the dashboards show upload/download and the programs on the network.
+  second). An upload is only an alarm when the root-cause model also says "suspicious upload"
+  for a full minute, because backups and cloud sync upload too.
+- A scan incident names the program (counted from the connection table). An upload incident lists
+  the programs that held a connection all minute, most likely first, but names none: Windows' per-program
+  counter misses socket traffic and counts device I/O, so naming one would risk ending the wrong
+  program. The dashboards show upload/download and the programs on the network.
 
 Lab faults (need a lab peer on another machine: `python -m injector peer`):
 

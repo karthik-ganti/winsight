@@ -84,6 +84,7 @@ function networkEvidence(ev) {
       <div class="metric"><b>${n.rx_pps == null ? "-" : Math.round(n.rx_pps).toLocaleString()}</b><span>Packets in /s</span></div></div>
     ${(n.talkers || []).length ? `<p class="small">Programs on the network: ${n.talkers.map((t) =>
       `<b>${esc(t.name)}</b> (${rate(t.net_bps)}, ${t.remote_ips_60s} addresses)`).join(", ")}</p>` : ""}
+    ${(n.candidates || []).length ? `<p class="small">Windows does not report which program sent the data (its per-program counter misses socket traffic and counts device I/O). Programs connected to other computers all minute, most likely first: <b>${n.candidates.map(esc).join(", ")}</b>.</p>` : ""}
     ${(n.kinds || []).includes("flood") ? `<p class="small">The packets come from another device on the network, not from a program on this PC.</p>` : ""}
   </div>`;
 }
