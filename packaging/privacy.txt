@@ -10,12 +10,17 @@ WHAT IT COLLECTS ON THIS PC
 - Programs that start and stop, with their command line (kept on this PC only, never sent).
 - Windows System and Application event log entries (errors, warnings, application crashes).
 - A small responsiveness test every 2 seconds (a tiny computation, file write and process start).
+- Network activity every 2 seconds, as COUNTS only: connections, failed connections, packets per
+  second, and per program how many different addresses it contacted in the last minute. The
+  addresses themselves are held in memory for one minute to count them and are never saved or sent.
 This data is kept on this PC for 3 days in %LOCALAPPDATA%\WinSight and then deleted.
 
 WHAT IT SENDS TO YOUR DASHBOARD SERVER
-- Every 15 seconds: overall CPU, memory and disk use, risk level, and the busiest processes
-  (names and resource use). The server keeps these for 7 days.
-- Incidents: when a slowdown is predicted or happens, its cause, confidence and evidence.
+- Every 15 seconds: overall CPU, memory and disk use, upload and download speed, risk level, the
+  busiest processes (names and resource use) and the programs using the network (names, traffic,
+  number of addresses; never the addresses). The server keeps these for 7 days.
+- Incidents: when a slowdown is predicted or happens, or the network shows a suspicious upload, a
+  scan or a flood, its cause, confidence and evidence.
 - The PC's name (hostname) and Windows version, once, when you connect it.
 Only the account that connected this PC can see its data. Nothing is sold or shared.
 All traffic uses HTTPS. The agent never opens a port on this PC.

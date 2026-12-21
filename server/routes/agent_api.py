@@ -15,7 +15,7 @@ from ..security import current_device, get_db
 from .devices import command_payload
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
-ALERT_KINDS = {"predicted", "slowdown", "exhaustion", "suspicious", "failure"}
+ALERT_KINDS = {"predicted", "slowdown", "exhaustion", "suspicious", "failure", "network"}
 
 
 @router.post("/enroll", status_code=201)
@@ -43,7 +43,9 @@ def heartbeat(body: HeartbeatIn, request: Request, device: Device = Depends(curr
     device.status = {"cpu_pct": body.cpu_pct, "mem_pct": body.mem_pct, "commit_pct": body.commit_pct,
                      "disk_busy_pct": body.disk_busy_pct,
                      "top_processes": [p.model_dump() for p in body.top_processes],
-                     "suspended": [p.model_dump() for p in body.suspended]}
+                     "suspended": [p.model_dump() for p in body.suspended],
+                     "net_sent_bps": body.net_sent_bps, "net_recv_bps": body.net_recv_bps,
+                     "top_network": [t.model_dump() for t in body.top_network]}
     db.add(Snapshot(device_id=device.id, ts=body.ts, cpu_pct=body.cpu_pct, mem_pct=body.mem_pct,
                     commit_pct=body.commit_pct, disk_busy_pct=body.disk_busy_pct,
                     risk=body.risk, state=body.state))

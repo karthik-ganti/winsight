@@ -40,11 +40,27 @@ SCHEMA: dict[str, list[tuple[str, str]]] = {
         ("cpu_pct", "REAL"), ("rss_mb", "REAL"), ("private_mb", "REAL"),
         ("num_threads", "INTEGER"), ("num_handles", "INTEGER"),
         ("read_bps", "REAL"), ("write_bps", "REAL"), ("role", "TEXT"),
+        # "other" I/O (neither file read nor write): mostly network traffic of the process
+        ("other_bps", "REAL"),
     ],
     # Process start / exit events (for the incident timeline and suspicious-activity cues).
     "proc_events": [
         ("ts", "REAL"), ("kind", "TEXT"), ("pid", "INTEGER"), ("ppid", "INTEGER"),
         ("name", "TEXT"), ("exe", "TEXT"), ("cmdline", "TEXT"), ("create_time", "REAL"),
+    ],
+    # Network: protocol counters, packets on the network cards, connection counts (no addresses).
+    "network": [
+        ("ts", "REAL"), ("tcp_est", "REAL"), ("tcp_fail_ps", "REAL"), ("tcp_reset_ps", "REAL"),
+        ("tcp_open_ps", "REAL"), ("tcp_retx_ps", "REAL"), ("tcp_seg_ps", "REAL"),
+        ("udp_rx_ps", "REAL"), ("udp_noport_ps", "REAL"), ("nic_rx_pps", "REAL"), ("nic_tx_pps", "REAL"),
+        ("nic_drop_ps", "REAL"), ("intr_pct", "REAL"), ("dpc_pct", "REAL"),
+        ("n_conns", "INTEGER"), ("n_syn_sent", "INTEGER"), ("n_remote_ips", "INTEGER"),
+        ("top_remote_ips_60s", "INTEGER"), ("top_syn", "INTEGER"),
+    ],
+    # Programs with the most remote addresses / half-open connections (counts only, no addresses).
+    "net_procs": [
+        ("ts", "REAL"), ("pid", "INTEGER"), ("name", "TEXT"), ("n_conn", "INTEGER"), ("n_est", "INTEGER"),
+        ("n_syn", "INTEGER"), ("n_remote_ips", "INTEGER"), ("remote_ips_60s", "INTEGER"),
     ],
     # Windows event log records.
     "events": [

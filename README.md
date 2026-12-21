@@ -149,6 +149,36 @@ Evaluation (separate browser instances with throwaway profiles, the user's brows
 python -m ml.eval_tab_attribution --trials 6   # -> reports/tab_attribution.md
 ```
 
+## Network watch: uploads, scans, floods
+
+Network attacks often do not slow a PC, so WinSight watches the network separately
+([agent/collectors/network.py](agent/collectors/network.py), [ml/netwatch.py](ml/netwatch.py)):
+
+- Every 2 s, without administrator rights: TCP/UDP counters, packets per second on the network
+  cards, CPU time in interrupts/DPCs, and per program its connections, unanswered connection
+  attempts and the number of different remote addresses in the last minute. Only counts are kept.
+- Three rules open a **network** incident even without a slowdown: a sustained **upload**
+  (>= 0.5 MB/s for a minute, mostly sending), **scan-like** behaviour (one program contacting many
+  addresses while its connections fail), and a **packet flood** (thousands of small packets per
+  second). An upload is only an alarm when the root-cause model also says "suspicious upload",
+  because backups and cloud sync upload too.
+- The incident names the program ("svc_1a2b.pyw sent 2.4 MB/s for the last minute while nobody was
+  using the PC"), and the dashboards show upload/download and the programs on the network.
+
+Lab faults (need a lab peer on another machine: `python -m injector peer`):
+
+```powershell
+python -m injector --peer 10.0.0.5 run bot_upload      # hidden program uploading (suspicious_upload)
+python -m injector --peer 10.0.0.5 run bulk_upload     # backup-style upload (legitimate)
+python -m injector --peer 10.0.0.5 run scan_sim        # worm/scanner-like attempts (network_scan)
+python -m injector --peer 192.168.1.20 run packet_flood   # peer floods this PC; HOME LAN ONLY,
+                                                          # peer started with --allow-flood
+python -m ml.eval_network --real <recordings>          # -> reports/network_eval.md
+```
+
+Traffic goes only to the lab peer and the lab's own subnet. Floods are refused on cloud VMs:
+AWS (like other providers) forbids flood tests even against your own instances.
+
 ## Tests
 
 ```powershell
@@ -160,3 +190,4 @@ python -m pytest tests -q
 The fault injectors only use the temp folder, keep at least 150 MB of RAM and 1 GB of commit headroom free,
 cap file sizes, and release everything on finish, Ctrl+C or timeout. Expect the
 machine to feel slow during sessions, because that is the point. Save your work first.
+Network faults never contact anyone outside the lab (see "Network watch" above).

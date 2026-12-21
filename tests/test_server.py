@@ -296,3 +296,20 @@ def test_tab_commands_need_a_tab_and_carry_the_site(env):
     agent_post(client, dev, "/api/agent/heartbeat", hb)
     top = client.get(f"/api/devices/{did}", headers=auth).json()["status"]["top_processes"][0]
     assert top["tab_label"] == "www.miner.test (hidden tab)" and top["tabs"][0]["tab_id"] == 11
+
+
+def test_network_incident_and_heartbeat_counts(env):
+    client, sent = env
+    auth = register(client)
+    client.put("/api/me/alerts", json={"telegram_chat_id": "42", "email_alerts": False}, headers=auth)
+    dev = enroll(client, auth)
+    hb = {**HEARTBEAT, "ts": time.time(), "net_sent_bps": 3.5e6, "net_recv_bps": 2e4,
+          "top_network": [{"pid": 77, "name": "svc_x.pyw", "net_bps": 3.4e6, "remote_ips_60s": 1, "connections": 1}]}
+    assert agent_post(client, dev, "/api/agent/heartbeat", hb).status_code == 200
+    status = client.get("/api/devices", headers=auth).json()[0]["status"]
+    assert status["net_sent_bps"] == 3.5e6 and status["top_network"][0]["name"] == "svc_x.pyw"
+    inc = {"agent_incident_id": "n1", "kind": "network", "started_at": time.time(), "cause": "suspicious_upload",
+           "confidence": 0.9, "summary": "Unusual network activity", "evidence": {"network": {"kinds": ["upload"]}}}
+    r = agent_post(client, dev, "/api/agent/incidents", inc)
+    assert r.status_code == 200 and r.json()["alerted"] == ["telegram"]
+    assert "Unusual network activity" in sent[-1][2]

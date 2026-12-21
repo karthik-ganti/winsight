@@ -14,7 +14,8 @@ import pandas as pd
 
 from agent.browser import browser_family
 
-RESOURCE_TEXT = {"cpu": "High CPU use", "memory": "High memory use", "disk": "Heavy disk use"}
+RESOURCE_TEXT = {"cpu": "High CPU use", "memory": "High memory use", "disk": "Heavy disk use",
+                 "network": "Heavy network use"}
 
 # image name (lower case, no .exe) -> (what it is, advice). Regex keys match vendor families.
 PROCESS_INFO = {
@@ -60,7 +61,7 @@ PROCESS_INFO = {
                               "disable the ones you do not need."),
 }
 IGNORE = {"idle", "system idle process", "registry", "winsightagent", "winsight", "winsightdashboard"}
-MIN_SHARE = {"cpu": 2.0, "memory": 150.0, "disk": 512 * 1024.0}  # %, MB, bytes/s
+MIN_SHARE = {"cpu": 2.0, "memory": 150.0, "disk": 512 * 1024.0, "network": 100 * 1024.0}  # %, MB, B/s, B/s
 
 
 def describe(name: str) -> tuple[str | None, str | None]:
@@ -97,8 +98,9 @@ def services_by_pid(max_age_s: float = 120.0) -> dict[int, list[str]]:
     return out
 
 
-def bottleneck(tl: pd.DataFrame, window: int = 60) -> str:
-    """The resource under most pressure over the last window of the timeline."""
+def bottleneck(tl: pd.DataFrame, window: int = 60, network: bool = False) -> str:
+    """The resource under most pressure over the last window of the timeline. `network`: a network
+    detector fired (ml/netwatch.py) and the PC is not out of memory or disk-bound."""
     w = tl.iloc[-window:]
 
     def mean(c):
@@ -111,12 +113,15 @@ def bottleneck(tl: pd.DataFrame, window: int = 60) -> str:
         return "memory"
     if disk >= 60 and disk >= cpu:
         return "disk"
+    if network and cpu < 80:
+        return "network"
     return "cpu"
 
 
 def attribute(resource: str, procs: pd.DataFrame, own_pid: int | None = None, top: int = 3,
-              services: dict[int, list[str]] | None = None, link=None) -> dict:
-    """Top consumers of `resource` over the last 60 s, grouped by program name."""
+              services: dict[int, list[str]] | None = None, link=None, net_pids=None) -> dict:
+    """Top consumers of `resource` over the last 60 s, grouped by program name. For "network", only
+    programs in `net_pids` (those with remote connections) count: "other I/O" includes device I/O."""
     out = {"resource": resource, "consumers": [], "text": ""}
     if procs is None or procs.empty:
         return out
@@ -126,11 +131,18 @@ def attribute(resource: str, procs: pd.DataFrame, own_pid: int | None = None, to
                     .str.removesuffix(".exe").isin(IGNORE)]
     if recent.empty:
         return out
+    if "other_bps" not in recent:
+        recent = recent.assign(other_bps=0.0)
+    if resource == "network":
+        recent = recent[recent.pid.isin(set(net_pids or ()))]
+        if recent.empty:
+            return out
     per_pid = recent.groupby(["pid", "name"], dropna=False).agg(
         cpu=("cpu_pct", "mean"), mem=("private_mb", "last"),
-        io=("read_bps", "mean"), wio=("write_bps", "mean")).reset_index()
+        io=("read_bps", "mean"), wio=("write_bps", "mean"), net=("other_bps", "mean")).reset_index()
     per_pid["io"] = per_pid.io.fillna(0) + per_pid.wio.fillna(0)
-    metric = {"cpu": "cpu", "memory": "mem", "disk": "io"}[resource]
+    per_pid["net"] = per_pid.net.fillna(0)
+    metric = {"cpu": "cpu", "memory": "mem", "disk": "io", "network": "net"}[resource]
     per_pid = per_pid.fillna({"cpu": 0, "mem": 0}).sort_values(metric, ascending=False)
     # One entry per program (chrome x12 = all its processes), except service hosts: every svchost
     # runs different Windows services, so each is its own entry and is named by its services.

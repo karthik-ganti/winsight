@@ -25,10 +25,11 @@ from pathlib import Path
 import psutil
 
 from . import paths, sysinfo
-from .collectors import EventLogCollector, ProcessCollector, ResponsivenessProbe, SystemCollector
+from .collectors import (EventLogCollector, NetworkCollector, ProcessCollector, ResponsivenessProbe,
+                         SystemCollector)
 from .storage import Storage
 
-AGENT_VERSION = "0.7.1"  # 0.2: resume probe; 0.3: live engine + cloud; 0.4: browser roles; 0.5: installer; 0.6: offline dashboard + outbox; 0.7: browser extension (tab names); 0.7.1: one math thread (-1 GB commit)
+AGENT_VERSION = "0.8.0"  # 0.2: resume probe; 0.3: live engine + cloud; 0.4: browser roles; 0.5: installer; 0.6: offline dashboard + outbox; 0.7: browser extension (tab names); 0.7.1: one math thread (-1 GB commit); 0.8: network watch
 log = logging.getLogger("agent")
 
 
@@ -202,6 +203,7 @@ def main(argv=None) -> None:
     ap.add_argument("--process-interval", type=float, default=2.0)
     ap.add_argument("--event-interval", type=float, default=5.0)
     ap.add_argument("--probe-interval", type=float, default=2.0)
+    ap.add_argument("--network-interval", type=float, default=2.0)
     ap.add_argument("--top-k", type=int, default=10)
     ap.add_argument("--security-log", action="store_true", help="also read the Security log (needs admin)")
     ap.add_argument("--quiet", action="store_true", default=paths.FROZEN)
@@ -286,6 +288,7 @@ def main(argv=None) -> None:
         Loop("processes", ProcessCollector(args.top_k), args.process_interval, storage, stop),
         Loop("events", events, args.event_interval, storage, stop),
         Loop("probe", ResponsivenessProbe(), args.probe_interval, storage, stop),
+        Loop("network", NetworkCollector(), args.network_interval, storage, stop),
     ]
     for lp in loops + extra:
         lp.start()

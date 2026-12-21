@@ -39,7 +39,7 @@ def format_alert(device: Device, inc: Incident, settings: Settings) -> tuple[str
         cause = f"uncertain - possibly {cause}"
     head = {"predicted": "Slowdown predicted", "slowdown": "Slowdown detected",
             "exhaustion": "Memory exhaustion", "failure": "Failure detected",
-            "suspicious": "Suspicious activity"}.get(inc.kind, "Incident")
+            "suspicious": "Suspicious activity", "network": "Unusual network activity"}.get(inc.kind, "Incident")
     lines = [f"WinSight: {head} on {device.name}", f"Likely cause: {cause}"]
     if inc.confidence is not None:
         lines.append(f"Confidence: {inc.confidence:.0%}")

@@ -134,11 +134,13 @@ the response to its heartbeat.
 | FR-A17 | Keep incidents that could not be sent (offline) on disk and send their latest state when the server is reachable again, also after a restart. |
 | FR-A18 | When an incident matches none of the trained fault types, attribute it instead of reporting "no cause": name the bottleneck resource (CPU, memory or disk) and the processes that used most of it over the last minute, describe them in plain language (including the Windows services inside each service host), and give advice for them. |
 | FR-A19 | With the optional WinSight browser extension (Chrome, Edge, Brave), name the tab behind a busy browser process: map every tab to its Windows process exactly (the extension's frame process id equals the tab process's --renderer-client-id), show the site in process lists, attributions, recommendations and incident summaries, and let the user close or discard one tab locally or remotely. Only site names leave the extension (titles opt-in, incognito never); the link is local (native messaging and files), with no network port. |
+| FR-A20 | Watch the network without administrator rights: TCP/UDP counters (failed and reset connections, retransmissions, datagrams to closed ports), packets per second on the network cards, CPU time in interrupts/DPCs, and per program the number of connections, unanswered connection attempts and distinct remote addresses in the last minute, plus its network traffic (Windows' per-process "other I/O", counted only for programs with remote connections). Detect a sustained upload, scan-like behaviour and a packet flood with documented rules (ml/netwatch.py) and open a "network" incident even when the PC is not slow; an upload becomes an alarm only when the root-cause model also diagnoses a suspicious upload (backups and cloud sync upload too). Name the program behind it (none for a flood, which comes from another machine). Only counts are stored or sent; remote addresses are kept in memory for one minute to count them. |
 
 ### 3.2 Fault-injection lab
 | ID | Requirement |
 |---|---|
-| FR-L1 | Provide faults: cpu_hog, memory_leak, disk_io, resource_leak, crash_loop, heavy_workload (legitimate load), suspicious_sim (harmless), browser_miner_sim (harmless hidden mining tab), browser_heavy (legitimate heavy foreground tab), none. |
+| FR-L1 | Provide faults: cpu_hog, memory_leak, disk_io, resource_leak, crash_loop, heavy_workload (legitimate load), suspicious_sim (harmless), browser_miner_sim (harmless hidden mining tab), browser_heavy (legitimate heavy foreground tab), none; network faults against a lab peer (injector/peer.py): bot_upload (hidden program uploading, "suspicious_upload"), bulk_upload (legitimate backup-style upload, normal_heavy), scan_sim (worm/scanner-like connection attempts, "network_scan") and packet_flood (sent by the peer at the PC, "network_flood"). |
+| FR-L6 | Network faults send traffic only to the lab peer and the lab's own subnet; floods only on a private home LAN, refused on cloud VMs (provider policy) and only when the peer is started with --allow-flood. A fault that fails (e.g. the peer refuses) is marked failed and left out of the dataset. |
 | FR-L2 | Each session has baseline, ramp, hold and recovery phases with configurable intensity; write a ground-truth label record per session. |
 | FR-L3 | Campaign mode runs randomised sessions (fault, intensity, duration, order) unattended and keeps the machine awake. |
 | FR-L4 | Allow labeling real activities (e.g. gaming) as normal_heavy with `mark`. |
@@ -176,6 +178,7 @@ the response to its heartbeat.
 | FR-W4 | Settings: create enrollment codes, configure Telegram chat ID and e-mail alerts. |
 | FR-W5 | Installable (manifest + service worker), usable on a phone, works offline for the app shell, receives Web Push notifications. |
 | FR-W6 | Device page lists processes paused by WinSight with Resume and End buttons. |
+| FR-W8 | Show upload/download and the programs talking to the network (traffic, addresses per minute, unanswered attempts), and for network incidents the detector reasons and the programs involved. |
 | FR-W7 | Show the site of browser tab processes (when the extension is linked) and offer "Close tab" and "Discard tab" for one tab of that process. |
 
 ---

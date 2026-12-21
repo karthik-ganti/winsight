@@ -24,6 +24,7 @@ from agent import attribution as attr_mod
 from agent.browser import role_label
 from agent.browser_link import LINK
 from ml import dataset as ds
+from ml import netwatch as nw
 
 log = logging.getLogger("agent.live")
 
@@ -53,6 +54,16 @@ FEATURE_NAMES = {
     "crash": "application crash events", "hang": "application hang events",
     "exhaustion": "resource exhaustion events", "service_fail": "service failure events",
     "disk": "disk error events",
+    "tcp_est": "open TCP connections", "tcp_fail_ps": "failed connections/s", "tcp_reset_ps": "reset connections/s",
+    "tcp_open_ps": "new outgoing connections/s", "tcp_retx_ps": "TCP retransmissions/s", "tcp_seg_ps": "TCP segments/s",
+    "udp_rx_ps": "UDP datagrams received/s", "udp_noport_ps": "UDP datagrams to closed ports/s",
+    "nic_rx_pps": "packets received/s", "nic_tx_pps": "packets sent/s", "nic_drop_ps": "dropped packets/s",
+    "intr_pct": "CPU time in interrupts", "dpc_pct": "CPU time in DPCs (drivers)", "n_conns": "connections",
+    "n_syn_sent": "unanswered connection attempts", "n_remote_ips": "remote addresses",
+    "up_ratio_log": "upload vs download balance", "rx_bytes_per_pkt": "average received packet size",
+    "top_remote_ips_60s": "most addresses contacted by one program", "top_syn": "most unanswered attempts of one program",
+    "top_net_bps": "busiest network program's traffic", "top_net_fg": "busiest network program is in front",
+    "top_net_age_log": "age of busiest network program",
 }
 STAT_NAMES = {"mean": "average", "std": "variability", "max": "peak", "min": "minimum",
               "last": "current", "slope": "trend"}
@@ -76,6 +87,20 @@ RECOMMENDATIONS = {
                    "If you did not start it, suspend it, check its file location and signature, and run "
                    "a Microsoft Defender scan."],
     "normal": ["No specific cause identified; keep monitoring."],
+    # network causes (ml/netwatch.py detectors + root-cause model)
+    "suspicious_upload": ["{proc} has been sending data out continuously ({rate}). If you did not start an "
+                          "upload or a backup, this is how stolen files leave a PC.",
+                          "If you don't recognise it, disconnect from the internet, end it (Take action), check "
+                          "where its file is and run a Microsoft Defender full scan. If it was malware, change "
+                          "important passwords from another device."],
+    "network_scan": ["{proc} is trying to reach many different computers ({ips} addresses in one minute) and most "
+                     "attempts fail: the pattern of a worm or a network scanner.",
+                     "Unless you are running a network tool on purpose, end it (Take action), check its file "
+                     "location and run a Microsoft Defender full scan."],
+    "network_flood": ["This PC is receiving a flood of small network packets ({pps} per second){cpu_text}. They come "
+                      "from another device, not from a program on this PC.",
+                      "Disconnect from this network (or switch Wi-Fi) until it stops. On your own network, restart "
+                      "the router and find the device that sends the traffic."],
     # cause "suspicious" whose busiest process is a browser tab whose site the extension named
     "suspicious_tab_known": ["The {site} tab in {browser} keeps using the CPU while you are not looking at it, "
                              "the pattern of in-browser crypto-mining or a runaway script.",
@@ -87,6 +112,7 @@ RECOMMENDATIONS = {
                        "Ending this tab process closes only the tab(s) it hosts; the browser then shows "
                        "'page crashed' on exactly those tabs. Close that site and check your extensions."],
 }
+NET_CAUSE_BY_KIND = {"upload": "suspicious_upload", "scan": "network_scan", "flood": "network_flood"}
 KIND_BY_CAUSE = {"memory_leak": "exhaustion", "suspicious": "suspicious", "app_crash": "failure",
                  "resource_leak": "failure"}
 
@@ -103,7 +129,7 @@ def humanize(feature: str) -> str:
 class LiveBuffer:
     """Keeps the last `keep_s` seconds of every telemetry table in memory."""
 
-    TABLES = ("system", "proc_summary", "processes", "proc_events", "events", "probe")
+    TABLES = ("system", "proc_summary", "processes", "proc_events", "events", "probe", "network", "net_procs")
 
     def __init__(self, keep_s: int = 420):  # window (60) + deviation baseline (240) + margin
         self.keep_s = keep_s
@@ -170,6 +196,7 @@ class Engine:
         self._explainers: dict[str, object] = {}
         self.incident: dict | None = None
         self._high_streak = 0
+        self._net_streak = 0
         self._healthy_since: float | None = None
         self.last: dict = {}
 
@@ -228,12 +255,25 @@ class Engine:
                 a["warning_kinds"] = [k for k in ("cpu_saturation", "disk_saturation", "memory_trend") if row.get(k)]
                 if row.get("memory_trend"):
                     a["time_to_impact_s"] = _f(row.get("time_to_exhaustion_s"))
+        # Network watch: uploads, scans and floods often do not slow the PC (ml/netwatch.py).
+        nrow = nw.detect(tl).iloc[-1]
+        a["net_kinds"], a["net_reasons"] = nw.kinds(nrow), nw.reasons(nrow)
+        a["net"] = {k: _f(nrow.get(k)) for k in ("up_bps", "down_bps", "rx_pps", "remote_ips", "fail_ps",
+                                                  "net_cpu_pct")}
+        cands = set(a.get("candidates") or [a["cause"]])
+        # An upload alone is no alarm (backups, cloud sync): the model must also see a suspicious upload.
+        # Scans and floods are abnormal by themselves.
+        a["net_alarm"] = bool(set(a["net_kinds"]) & {"scan", "flood"}
+                              or (a["net_kinds"] and cands & set(nw.NETWORK_CAUSES)))
         a["state"] = ("incident" if a["slow"] or a["exhausted"]
-                      else "warning" if a["early_alarm"] else "ok")
+                      else "warning" if a["early_alarm"] or a["net_alarm"] else "ok")
         a["_X_rc"], a["_k"], a["_X_ew"] = X_rc, k, X_ew
         a["top_processes"] = top_processes(run["processes"])
         a["evidence"] = evidence_for(a["cause"], run, a["top_processes"])
-        a["resource"] = attr_mod.bottleneck(tl)
+        a["net_talkers"] = nw.talkers(run["processes"], run["net_procs"])
+        a["resource"] = attr_mod.bottleneck(tl, network=a["net_alarm"])
+        if a["net_alarm"] or a["cause"] in nw.NETWORK_CAUSES:
+            network_evidence(a, run["processes"])
         a["_procs"] = run["processes"]
         if a["state"] == "ok":
             recent = tl.iloc[-5:]
@@ -293,10 +333,14 @@ class Engine:
         """Advance the incident state machine. Returns (incident, changed)."""
         now = a["ts"]
         self._high_streak = self._high_streak + 1 if a.get("early_alarm", a["risk"] >= self.warn_risk) else 0
-        active = a["slow"] or a["exhausted"] or self._high_streak >= int(self.meta.get("alarm_persist", 2))
+        self._net_streak = self._net_streak + 1 if a.get("net_alarm") else 0
+        net_active = self._net_streak >= 2
+        active = (a["slow"] or a["exhausted"] or net_active
+                  or self._high_streak >= int(self.meta.get("alarm_persist", 2)))
         if active:
             self._healthy_since = None
-            kind = ("exhaustion" if a["exhausted"] else "slowdown" if a["slow"] else "predicted")
+            kind = ("exhaustion" if a["exhausted"] else "slowdown" if a["slow"]
+                    else "network" if net_active else "predicted")
             if a["cause"] == "suspicious" and not a["uncertain"]:
                 kind = "suspicious"
             if self.incident is None:
@@ -312,7 +356,12 @@ class Engine:
                 changed = True
             # Where the load comes from (bottleneck resource + top consumers). It is the cause the user
             # sees when the model finds no known fault pattern ("normal").
-            attribution = attr_mod.attribute(a.get("resource", "cpu"), a.get("_procs"))
+            if a.get("net_kinds") and a["net_kinds"] != inc.get("net_kinds"):  # another network detector fired
+                changed = True
+            if a.get("net_kinds"):
+                inc["net_kinds"], inc["net_reasons"] = a["net_kinds"], a["net_reasons"]
+            attribution = attr_mod.attribute(a.get("resource", "cpu"), a.get("_procs"),
+                                             net_pids={t["pid"] for t in a.get("net_talkers") or []})
             old = (inc.get("evidence") or {}).get("attribution") or {}
             def lead(at):
                 return [(c["name"], (c.get("tab") or {}).get("label")) for c in at.get("consumers", [])[:1]]
@@ -338,16 +387,22 @@ class Engine:
                 proc = top.get("name", "a process")
                 site = next((t["site"] for t in top.get("tabs") or [] if t.get("frame") == "main"), None)
                 key = a["cause"]
+                net_kind = (inc.get("net_kinds") or [None])[0]
+                if inc["kind"] == "network" and key not in nw.NETWORK_CAUSES and net_kind:
+                    key = NET_CAUSE_BY_KIND[net_kind]  # the detector's advice when the model names no network cause
                 if a["cause"] == "suspicious" and top.get("role") == "tab":
                     key = "suspicious_tab_known" if site else "suspicious_tab"
                 elif site and a["cause"] in ("cpu_runaway", "memory_leak", "normal_heavy"):
                     proc = f"the {site} tab in {top.get('name')}"  # name the tab, not "chrome"
-                inc["recommendations"] = [r.format(proc=proc, label=top.get("role_label") or "browser tab",
-                                                   site=site, browser=(top.get("role_label") or "").split(" ")[0]
-                                                   or top.get("name"))
+                if site and key in nw.NETWORK_CAUSES:
+                    proc = f"the {site} tab in {top.get('name')}"
+                fields = {"proc": proc, "label": top.get("role_label") or "browser tab", "site": site,
+                          "browser": (top.get("role_label") or "").split(" ")[0] or top.get("name"),
+                          **net_fields(a.get("net") or {})}
+                inc["recommendations"] = [r.format_map(fields)
                                           for r in RECOMMENDATIONS.get(key, RECOMMENDATIONS["normal"])]
                 inc["recommendations"] = [r[0].upper() + r[1:] for r in inc["recommendations"]]
-                if a["cause"] == "normal":
+                if a["cause"] == "normal" and inc["kind"] != "network":
                     inc["recommendations"] = attr_mod.advice(attribution)
                 inc["summary"] = summary_text(inc)
             return inc, changed
@@ -365,11 +420,23 @@ def summary_text(inc: dict) -> str:
             "slowdown": "The system is responding slowly",
             "exhaustion": "Memory is close to exhaustion",
             "suspicious": "Suspicious background activity detected",
-            "failure": "Application failures detected"}.get(inc["kind"], "Incident")
+            "failure": "Application failures detected",
+            "network": "Unusual network activity"}.get(inc["kind"], "Incident")
     if inc["kind"] == "predicted" and inc.get("warning_reasons"):
         what += ": " + inc["warning_reasons"][0]
     cause = inc.get("cause", "unknown").replace("_", " ")
     conf = inc.get("confidence") or 0
+    if inc["kind"] == "network":
+        reasons = inc.get("net_reasons") or []
+        what += (": " + reasons[0]) if reasons else ""
+        top = (inc.get("evidence") or {}).get("top_process") or {}
+        name = top.get("name")
+        src = f" Program: {name}{' (' + top['tab_label'] + ')' if top.get('tab_label') else ''}." if name else ""
+        if inc.get("cause") in nw.NETWORK_CAUSES and not inc.get("uncertain"):
+            return f"{what}. Likely cause: {cause} ({conf:.0%} confidence).{src}"
+        if inc.get("uncertain"):
+            return f"{what}. Cause uncertain (best guess: {cause}, {conf:.0%}).{src}"
+        return f"{what}.{src}"
     if inc.get("cause") == "normal":  # no known fault pattern: say where the load came from
         source = ((inc.get("evidence") or {}).get("attribution") or {}).get("text")
         return (f"{what}. Cause: {source[0].lower() + source[1:]} (not a known fault pattern)." if source
@@ -382,7 +449,42 @@ def summary_text(inc: dict) -> str:
 
 
 def _rank(kind: str) -> int:
-    return {"predicted": 0, "failure": 1, "suspicious": 2, "slowdown": 3, "exhaustion": 3}.get(kind, 0)
+    return {"predicted": 0, "failure": 1, "suspicious": 2, "network": 2, "slowdown": 3, "exhaustion": 3}.get(kind, 0)
+
+
+def net_fields(net: dict) -> dict:
+    """Numbers for the network recommendations ("{rate}", "{ips}", "{pps}", "{cpu_text}")."""
+    up, ips, pps, cpu = net.get("up_bps"), net.get("remote_ips"), net.get("rx_pps"), net.get("net_cpu_pct")
+    return {"rate": f"{up / 1e6:.1f} MB/s" if up else "a steady stream",
+            "ips": f"{int(ips)}" if ips else "many",
+            "pps": f"{pps:,.0f}" if pps else "thousands of",
+            "cpu_text": f"; Windows spends {cpu:.0f}% of the CPU handling them" if cpu and cpu >= 2 else ""}
+
+
+def network_evidence(a: dict, procs: pd.DataFrame) -> None:
+    """Network details for the incident, and the program behind it as the 'most involved process'
+    (for a flood: none, the packets come from another machine)."""
+    kind = (a.get("net_kinds") or [None])[0] or {v: k for k, v in NET_CAUSE_BY_KIND.items()}.get(a["cause"])
+    ev = a["evidence"]
+    ev["network"] = {**(a.get("net") or {}), "kinds": a.get("net_kinds") or [],
+                     "reasons": a.get("net_reasons") or [], "talkers": a.get("net_talkers") or []}
+    lead = nw.lead_talker(a.get("net_talkers") or [], kind)
+    if lead is None:
+        if kind == "flood":
+            ev.pop("top_process", None)
+            ev.pop("process_group", None)
+        return
+    row = {}
+    if procs is not None and not procs.empty:
+        mine = procs[procs.pid == lead["pid"]]
+        if len(mine):
+            r = mine.iloc[-1]
+            row = {"create_time": _f(r.create_time), "cpu_pct": _f(r.cpu_pct),
+                   **_role_fields(r["name"], r.get("role") if "role" in r else None)}
+    ev["top_process"] = {"pid": lead["pid"], "name": lead["name"], **row, "net_bps": lead["net_bps"],
+                         "remote_ips_60s": lead["remote_ips_60s"], "half_open": lead["half_open"]}
+    ev.pop("process_group", None)
+    LINK.enrich([ev["top_process"]])
 
 
 def _f(v) -> float | None:

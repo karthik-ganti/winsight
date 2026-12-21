@@ -13,6 +13,7 @@ agent must be running in another terminal (checked via its heartbeat file).
 import argparse
 import json
 import multiprocessing as mp
+import os
 import random
 import socket
 import sys
@@ -23,10 +24,13 @@ import psutil
 
 from .faults import REGISTRY, cleanup_work_dir, fault_entry
 
-INJECTOR_VERSION = "0.4.0"  # 0.2: cpu_hog oversubscribes, memory_leak thrashes; 0.3: suspicious_sim; 0.4: browser faults
+INJECTOR_VERSION = "0.5.0"  # 0.2: cpu_hog oversubscribes, memory_leak thrashes; 0.3: suspicious_sim; 0.4: browser faults; 0.5: network faults
 DEFAULT_CAMPAIGN = ["cpu_hog", "memory_leak", "disk_io", "resource_leak",
                     "crash_loop", "heavy_workload", "suspicious_sim", "browser_miner_sim",
                     "browser_heavy", "none"]
+# Network faults need a lab peer (--peer). packet_flood only on a home LAN (refused on cloud VMs).
+NETWORK_CAMPAIGN = ["bot_upload", "bulk_upload", "scan_sim", "none", "heavy_workload", "cpu_hog", "disk_io"]
+NEEDS_PEER = {"bot_upload", "bulk_upload", "scan_sim", "packet_flood"}
 
 
 def keep_awake(on: bool) -> None:
@@ -84,6 +88,9 @@ def run_session(fault: str, intensity: float, ramp: float, hold: float,
         "injector_version": INJECTOR_VERSION,
     }
     print(f"\n=== {session_id}  intensity={intensity:.2f} ramp={ramp:.0f}s hold={hold:.0f}s")
+    if fault in NEEDS_PEER and fault != "packet_flood" and not peer_reachable():
+        print("  lab peer not reachable - session skipped (no label written)")
+        return {**rec, "aborted": False, "skipped": True}
     stop, queue, proc = mp.Event(), mp.Queue(), None
     try:
         wait(baseline, "baseline")
@@ -101,6 +108,10 @@ def run_session(fault: str, intensity: float, ramp: float, hold: float,
         if proc.is_alive():
             stop.set()
             proc.join(timeout=15)
+        rec["fault_exitcode"] = proc.exitcode
+        if proc.exitcode not in (0, None):  # the fault itself failed: its label would be wrong
+            rec["failed"] = True
+            print(f"  FAULT FAILED (exit code {proc.exitcode}) - session marked failed, excluded from the dataset")
     except KeyboardInterrupt:
         rec["aborted"] = True
         print("\n  aborted - cleaning up")
@@ -127,6 +138,18 @@ def run_session(fault: str, intensity: float, ramp: float, hold: float,
     rec["recovery_end"] = time.time()
     _append_label(labels_dir, machine_id, rec)
     return rec
+
+
+def peer_reachable(tries: int = 6) -> bool:
+    import socket
+    peer = os.environ.get("WINSIGHT_PEER")
+    for _ in range(tries):
+        try:
+            socket.create_connection((peer, 9500), timeout=5).close()
+            return True
+        except OSError:
+            time.sleep(10)
+    return False
 
 
 def mark_session(label: str, duration: float, machine_id: str, labels_dir: Path,
@@ -172,6 +195,9 @@ def main(argv=None) -> None:
 
     sub.add_parser("list", help="list available faults")
     sub.add_parser("cleanup", help="delete leftover temporary files")
+    pe = sub.add_parser("peer", help="run the lab peer for the network faults (on ANOTHER lab machine)")
+    pe.add_argument("--allow-flood", action="store_true")
+    ap.add_argument("--peer", default=None, help="lab peer address for the network faults (injector peer)")
 
     r = sub.add_parser("run", help="run one labeled session")
     r.add_argument("fault", choices=sorted(REGISTRY))
@@ -206,6 +232,17 @@ def main(argv=None) -> None:
     if args.cmd == "cleanup":
         print(f"removed {cleanup_work_dir()} file(s)")
         return
+    if args.cmd == "peer":
+        from .peer import main as peer_main
+        return peer_main(["--allow-flood"] if args.allow_flood else [])
+    if args.peer:
+        import ipaddress
+        ipaddress.ip_address(args.peer)
+        os.environ["WINSIGHT_PEER"] = args.peer  # inherited by the fault processes
+    wanted = [args.fault] if args.cmd == "run" else args.faults.split(",") if args.cmd == "campaign" else []
+    if NEEDS_PEER & set(wanted) and not args.peer:
+        sys.exit(f"{', '.join(sorted(NEEDS_PEER & set(wanted)))} need a lab peer: run 'python -m injector peer' "
+                 "on another lab machine and pass --peer ADDRESS")
 
     agent = agent_status(Path(args.raw), args.machine_id)
     if agent is None and not args.no_agent_check:

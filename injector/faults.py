@@ -9,6 +9,7 @@ Every fault runs in its own child process and follows the same shape:
 All faults are bounded by safety limits (memory floor, file-size caps,
 temporary-directory only) so they cannot damage the machine.
 """
+import ipaddress
 import math
 import multiprocessing as mp
 import os
@@ -509,6 +510,213 @@ def browser_heavy(ctx: Ctx) -> None:
     n = os.cpu_count() or 1
     _browser_load(ctx, "Photo editor (simulated)", max(1, round((0.4 + 0.5 * ctx.intensity) * n)),
                   0.9, background=False)
+
+
+# ------------------------------------------------------------- network ------
+# Network faults need a lab PEER (injector/peer.py) on another machine of the lab: it receives the
+# uploads and is the scan target. Nothing is sent to anyone else:
+#   * uploads go to the peer's receiver,
+#   * the scan probes the peer's ports and unused addresses of the peer's own /24 lab subnet,
+#   * the flood is sent BY the peer AT this machine, only on a private home LAN (never in a cloud).
+# The runner passes the peer with --peer (environment variable WINSIGHT_PEER).
+PEER_SINK, PEER_CONTROL = 9500, 9501
+SCAN_PORTS = (21, 22, 23, 25, 80, 135, 139, 443, 445, 1433, 3306, 3389, 5900, 8080)
+
+UPLOAD_SCRIPT = r"""
+import os, socket, sys, time
+host, port = sys.argv[1], int(sys.argv[2])
+rate1, ramp, end = float(sys.argv[3]), float(sys.argv[4]), time.time() + float(sys.argv[5])
+buf = os.urandom(64 * 1024)
+t0 = time.time()
+while time.time() < end:
+    try:
+        s = socket.create_connection((host, port), timeout=5)
+    except OSError:
+        time.sleep(2)
+        continue
+    stop_at = min(end, time.time() + 30)  # a new connection every 30 s, like a bot checking in
+    next_t = time.time()
+    try:
+        while time.time() < stop_at:
+            rate = max(64 * 1024, rate1 * min(1.0, (time.time() - t0) / max(ramp, 1)))
+            s.sendall(buf)
+            next_t += len(buf) / rate
+            d = next_t - time.time()
+            if d > 0:
+                time.sleep(d)
+    except OSError:
+        pass
+    finally:
+        s.close()
+"""
+
+SCAN_SCRIPT = r"""
+import ipaddress, random, socket, sys, time
+peer, ports = sys.argv[1], [int(p) for p in sys.argv[2].split(",")]
+rate1, ramp, end = float(sys.argv[3]), float(sys.argv[4]), time.time() + float(sys.argv[5])
+net = ipaddress.ip_network(peer + "/24", strict=False)
+hosts = [str(h) for h in net.hosts()]
+open_socks, t0 = [], time.time()
+while time.time() < end:
+    rate = max(2.0, rate1 * min(1.0, (time.time() - t0) / max(ramp, 1)))
+    for _ in range(max(1, int(rate / 10))):
+        # half of the probes sweep the peer's ports, half try other addresses of its subnet
+        ip = peer if random.random() < 0.5 else random.choice(hosts)
+        s = socket.socket()
+        s.setblocking(False)
+        try:
+            s.connect_ex((ip, random.choice(ports) if ip != peer else random.randint(1, 9000)))
+        except OSError:
+            pass
+        open_socks.append((time.time(), s))
+    now = time.time()
+    while open_socks and (now - open_socks[0][0] > 3 or len(open_socks) > 400):
+        open_socks.pop(0)[1].close()  # give up after 3 s, like a scanner
+    time.sleep(0.1)
+for _, s in open_socks:
+    s.close()
+"""
+
+
+def peer_address() -> str:
+    peer = os.environ.get("WINSIGHT_PEER", "").strip()
+    if not peer:
+        raise RuntimeError("network faults need a lab peer: run injector/peer.py on another lab machine "
+                           "and pass --peer ADDRESS")
+    ipaddress.ip_address(peer)  # an address, not a host name (no lookups to anyone else)
+    return peer
+
+
+def _hidden_script(ctx: Ctx, code: str, args: list[str]) -> subprocess.Popen:
+    """Run `code` from a temp-folder script under a random service-like name, windowless (as malware does)."""
+    os.makedirs(WORK_DIR, exist_ok=True)
+    script = os.path.join(WORK_DIR, f"svc_{os.urandom(4).hex()}.pyw")
+    with open(script, "w", encoding="utf8") as f:
+        f.write(code)
+    pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    exe = pyw if os.path.exists(pyw) else sys.executable
+    p = subprocess.Popen([exe, script, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=0x08000000)  # CREATE_NO_WINDOW
+    ctx.report(pid=p.pid, role="suspicious")
+    return p
+
+
+def _wait_and_clean(ctx: Ctx, procs: list[subprocess.Popen]) -> None:
+    try:
+        while not ctx.done():
+            ctx.sleep(0.5)
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+        for f in os.listdir(WORK_DIR) if os.path.isdir(WORK_DIR) else []:
+            if f.startswith("svc_") and f.endswith(".pyw"):
+                try:
+                    os.remove(os.path.join(WORK_DIR, f))
+                except OSError:
+                    pass
+
+
+@fault("bot_upload", "suspicious_upload",
+       "Harmless data-theft imitation: a hidden program run from a temp folder keeps sending random data "
+       "(0.6-3 MB/s by intensity, new connection every 30 s) to the lab peer's receiver.")
+def bot_upload(ctx: Ctx) -> None:
+    peer = peer_address()
+    rate = (0.6 + 2.4 * ctx.intensity) * MB
+    p = _hidden_script(ctx, UPLOAD_SCRIPT, [peer, str(PEER_SINK), f"{rate:.0f}", f"{ctx.ramp:.0f}",
+                                            f"{ctx.ramp + ctx.hold + 5:.0f}"])
+    ctx.report(rate_mb_s=round(rate / MB, 2))
+    _wait_and_clean(ctx, [p])
+
+
+@fault("bulk_upload", "normal_heavy",
+       "Legitimate upload (like OneDrive or a photo backup): the injector itself reads a local file and "
+       "uploads it to the lab peer in 'files' of 20-120 MB with short pauses, 2-8 MB/s. NOT a fault.")
+def bulk_upload(ctx: Ctx) -> None:
+    peer = peer_address()
+    rate1 = (2 + 6 * ctx.intensity) * MB
+    os.makedirs(WORK_DIR, exist_ok=True)
+    src = os.path.join(WORK_DIR, f"upload_{os.getpid()}.bin")
+    with open(src, "wb") as f:  # the "photos" being backed up
+        for _ in range(64):
+            f.write(os.urandom(MB))
+    rnd = random.Random(os.getpid())
+    files = 0
+    try:
+        while not ctx.done():
+            size = rnd.randint(20, 120) * MB
+            try:
+                s = socket_connect(peer, PEER_SINK)
+            except OSError:
+                ctx.sleep(2)
+                continue
+            sent, next_t = 0, time.monotonic()
+            with s, open(src, "rb") as f:
+                while sent < size and not ctx.done():
+                    chunk = f.read(256 * 1024)
+                    if not chunk:
+                        f.seek(0)
+                        continue
+                    try:
+                        s.sendall(chunk)
+                    except OSError:
+                        break
+                    sent += len(chunk)
+                    rate = max(256 * 1024, rate1 * ctx.progress())
+                    next_t += len(chunk) / rate
+                    d = next_t - time.monotonic()
+                    if d > 0:
+                        ctx.sleep(d)
+            files += 1
+            ctx.sleep(rnd.uniform(2, 10))  # next file
+    finally:
+        ctx.report(files=files)
+        try:
+            os.remove(src)
+        except OSError:
+            pass
+
+
+def socket_connect(host: str, port: int):
+    import socket
+    return socket.create_connection((host, port), timeout=5)
+
+
+@fault("scan_sim", "network_scan",
+       "Harmless worm/scanner imitation: a hidden program from a temp folder tries 5-50 connections per second "
+       "(by intensity) to the lab peer's ports and to unused addresses of the lab subnet, giving up after 3 s.")
+def scan_sim(ctx: Ctx) -> None:
+    peer = peer_address()
+    rate = 5 + 45 * ctx.intensity
+    p = _hidden_script(ctx, SCAN_SCRIPT, [peer, ",".join(map(str, SCAN_PORTS)), f"{rate:.0f}",
+                                          f"{ctx.ramp:.0f}", f"{ctx.ramp + ctx.hold + 5:.0f}"])
+    ctx.report(attempts_per_s=round(rate))
+    _wait_and_clean(ctx, [p])
+
+
+@fault("packet_flood", "network_flood",
+       "Packet flood AT this PC: the lab peer (started with --allow-flood) sends small UDP packets to a closed "
+       "port here, ramping to 3,000-40,000 per second. Home LAN only: refused on cloud VMs.")
+def packet_flood(ctx: Ctx) -> None:
+    import json
+    import socket
+    from .peer import on_cloud_vm
+    peer = peer_address()
+    if on_cloud_vm():
+        raise RuntimeError("packet_flood is not allowed on a cloud VM (provider policy); use a home LAN")
+    pps = 3000 + 37000 * ctx.intensity
+    with socket.create_connection((peer, PEER_CONTROL), timeout=10) as s:
+        s.sendall((json.dumps({"pps": pps, "ramp": ctx.ramp, "hold": ctx.hold}) + "\n").encode())
+        answer = json.loads(s.makefile().readline() or "{}")
+        ctx.report(pps=round(pps), peer_answer=answer.get("detail"))
+        if not answer.get("ok"):
+            raise RuntimeError(f"peer refused the flood: {answer.get('detail')}")
+        while not ctx.done():  # the flood runs while this connection stays open
+            ctx.sleep(0.5)
 
 
 # ----------------------------------------------------------------- none -----

@@ -12,7 +12,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from agent.service import pick_top
+from agent.service import pick_talkers, pick_top
 
 HEARTBEAT_FRESH_S = 30
 
@@ -86,11 +86,14 @@ class LocalData:
                 "commit_pct": 100 * s["mem_committed_mb"] / lim if lim and s.get("mem_committed_mb") else None,
                 "disk_busy_pct": s.get("disk_busy_pct"), "disk_free_gb": s.get("disk_free_gb"),
                 "net_kbps": ((s.get("net_sent_bps") or 0) + (s.get("net_recv_bps") or 0)) / 1024,
+                "net_sent_bps": s.get("net_sent_bps"), "net_recv_bps": s.get("net_recv_bps"),
                 "agent_cpu_pct": s.get("agent_cpu_pct"), "agent_rss_mb": s.get("agent_rss_mb")}
         a = self._query(db, "SELECT * FROM assessments ORDER BY ts DESC LIMIT 1")
         out["assessment"] = a[0] if a else None
         procs = self._query(db, "SELECT * FROM processes WHERE ts = (SELECT MAX(ts) FROM processes)")
         out["top_processes"] = pick_top(procs, n=8)
+        net = self._query(db, "SELECT * FROM net_procs WHERE ts = (SELECT MAX(ts) FROM net_procs)")
+        out["top_network"] = pick_talkers(net, procs)
         meta = dict((r["key"], r["value"]) for r in self._query(db, "SELECT key, value FROM meta"))
         out["agent"].update(version=meta.get("agent_version"), os=meta.get("os"),
                             ram_gb=meta.get("ram_gb"), started=meta.get("start_ts"))

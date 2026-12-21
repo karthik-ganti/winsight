@@ -38,6 +38,14 @@ SYS_COLS = ["cpu_pct", "cpu_perf_pct", "proc_queue_len", "ctx_switches_ps", "int
             "disk_read_bps", "disk_write_bps", "disk_read_iops", "disk_write_iops",
             "disk_busy_pct", "disk_queue_len", "disk_sec_per_transfer",
             "net_sent_bps", "net_recv_bps"]
+# Network (agent >= 0.8): protocol counters, packets on the network cards, interrupt/DPC CPU,
+# connection counts, and the upload/download balance. Older recordings have none (NaN).
+NET_COLS = ["tcp_est", "tcp_fail_ps", "tcp_reset_ps", "tcp_open_ps", "tcp_retx_ps", "tcp_seg_ps",
+            "udp_rx_ps", "udp_noport_ps", "nic_rx_pps", "nic_tx_pps", "nic_drop_ps", "intr_pct", "dpc_pct",
+            "n_conns", "n_syn_sent", "n_remote_ips", "up_ratio_log", "rx_bytes_per_pkt"]
+# Per-program network: most remote addresses of one program in the last minute, most half-open
+# connections, and the busiest network program (rate, in front or not, age).
+NET_PROC_COLS = ["top_remote_ips_60s", "top_syn", "top_net_bps", "top_net_fg", "top_net_age_log"]
 # disk_free_gb stays in the timeline (dashboard, disk-full rule) but is NOT a model
 # feature: the disk_io injector's temp files change free space, a lab-only shortcut.
 PROC_COLS = ["n_procs", "n_threads", "n_handles", "total_private_mb",
@@ -53,14 +61,14 @@ PROC_COLS = ["n_procs", "n_threads", "n_handles", "total_private_mb",
 # PC, with a small or a large page file (absolute MB and commit-limit % do not transfer).
 REL_SYS_COLS = ["commit_ram_pct", "avail_ram_pct"]
 REL_PROC_COLS = ["top_private_ram_pct", "total_private_ram_pct"]
-SYS_FEATS = SYS_COLS + REL_SYS_COLS
+SYS_FEATS = SYS_COLS + REL_SYS_COLS + NET_COLS
 # Absolute counts and sizes describe the machine more than its state (305 vs 243 processes,
 # 146k vs 110k handles at rest on the two lab laptops). Their window LEVELS are left out of the
 # models; their trend and deviation-from-normal features (__slope, __dev, __z) are kept.
 MACHINE_LEVEL_COLS = ("n_procs", "n_threads", "n_handles", "total_private_mb", "top_private_mb",
-                      "mem_avail_mb", "top_io_bps", "top1_cpu")
+                      "mem_avail_mb", "top_io_bps", "top1_cpu", "tcp_est", "n_conns")
 LEVEL_STATS = ("mean", "max", "min", "last", "std")
-PROC_FEATS = PROC_COLS + REL_PROC_COLS
+PROC_FEATS = PROC_COLS + REL_PROC_COLS + NET_PROC_COLS
 PROBE_COLS = ["compute_ms", "io_ms", "alloc_ms", "spawn_ms", "resume_ms"]
 HORIZONS = (30, 60, 120)
 
@@ -87,10 +95,16 @@ EVENT_IDS = {"crash": [1000, 1001, 1005], "hang": [1002], "exhaustion": [2004],
 
 # --------------------------------------------------------------- loading ----
 def load_run(db: Path) -> dict:
+    from agent.storage import SCHEMA
     with sqlite3.connect(db) as conn:
-        t = {name: pd.read_sql(f"SELECT * FROM {name}", conn)
-             for name in ["system", "proc_summary", "processes", "proc_events", "events", "probe"]}
+        have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        t = {name: (pd.read_sql(f"SELECT * FROM {name}", conn) if name in have
+                    else pd.DataFrame(columns=[c for c, _ in SCHEMA[name]]))  # older agent: no such table
+             for name in ["system", "proc_summary", "processes", "proc_events", "events", "probe",
+                          "network", "net_procs"]}
         meta = dict(conn.execute("SELECT key, value FROM meta").fetchall())
+    if "other_bps" not in t["processes"]:
+        t["processes"]["other_bps"] = np.nan
     t["meta"] = meta
     for c in PROBE_COLS:  # runs from older agent versions lack newer probe columns
         if c not in t["probe"]:
@@ -127,7 +141,14 @@ def build_timeline(run: dict) -> pd.DataFrame:
                     sec, ffill=3)
     tl = tl.join(per_second(run["proc_summary"],
                             ["n_procs", "n_threads", "n_handles", "total_private_mb"], sec, ffill=4))
-    tl = tl.join(process_aggregates(run["processes"], tl, sec, run.get("proc_events")))
+    net = run.get("network")
+    derived = ("up_ratio_log", "rx_bytes_per_pkt")
+    net_cols = [c for c in NET_COLS if c not in derived] + ["top_remote_ips_60s", "top_syn"]
+    tl = tl.join(per_second(net if net is not None else pd.DataFrame(), net_cols, sec, ffill=3))
+    # Upload/download balance (log ratio) and average size of received packets (floods: small).
+    tl["up_ratio_log"] = np.log1p(tl.net_sent_bps) - np.log1p(tl.net_recv_bps)
+    tl["rx_bytes_per_pkt"] = (tl.net_recv_bps / tl.nic_rx_pps.where(tl.nic_rx_pps >= 20)).clip(upper=65536)
+    tl = tl.join(process_aggregates(run["processes"], tl, sec, run.get("proc_events"), run.get("net_procs")))
     tl["user_idle_log"] = np.log1p(tl.user_idle_s)
     tl = tl.join(per_second(run["probe"], PROBE_COLS, sec, ffill=None))
     tl = tl.join(per_second_counts(run, sec))
@@ -190,12 +211,20 @@ def process_roles(procs: pd.DataFrame, events: pd.DataFrame | None) -> pd.Series
 
 
 def process_aggregates(procs: pd.DataFrame, tl: pd.DataFrame, sec: np.ndarray,
-                       events: pd.DataFrame | None = None) -> pd.DataFrame:
+                       events: pd.DataFrame | None = None, net_procs: pd.DataFrame | None = None) -> pd.DataFrame:
     """Per-sample summaries of the top-K process table, forward-filled to 1 s."""
     cols = ["top1_cpu", "top1_share", "n_busy", "top_private_mb", "top_io_bps",
-            "fg_is_top_cpu", "top_cpu_age_log", "browser_cpu_pct", "top_is_browser_tab", "top_cpu_fg_app"]
+            "fg_is_top_cpu", "top_cpu_age_log", "browser_cpu_pct", "top_is_browser_tab", "top_cpu_fg_app",
+            "top_net_bps", "top_net_fg", "top_net_age_log"]
     if procs.empty:
         return pd.DataFrame(np.nan, index=sec, columns=cols)
+    # Programs seen talking to remote peers (network collector) during the recording: only their
+    # "other I/O" is taken as network traffic (drivers' device I/O is counted there too).
+    talkers = set()
+    if net_procs is not None and not net_procs.empty:
+        talkers = set(net_procs[(net_procs.n_remote_ips > 0) | (net_procs.remote_ips_60s > 0)].pid.astype(int))
+    if "other_bps" not in procs:
+        procs = procs.assign(other_bps=np.nan)
     procs = procs.assign(sec=np.floor(procs.ts).astype(np.int64),
                          io=procs.read_bps + procs.write_bps,
                          role=process_roles(procs, events),
@@ -206,7 +235,17 @@ def process_aggregates(procs: pd.DataFrame, tl: pd.DataFrame, sec: np.ndarray,
         sys_cpu = tl.cpu_pct.get(s, np.nan)
         fg = tl.fg_pid.get(s, np.nan)
         age = s - top.create_time if pd.notna(top.create_time) else np.nan
-        rows.append({
+        net = g[g.pid.isin(talkers) & g.other_bps.notna()] if talkers else g.iloc[:0]
+        if len(net):
+            nt = net.loc[net.other_bps.idxmax()]
+            nage = s - nt.create_time if pd.notna(nt.create_time) else np.nan
+            net_feats = {"top_net_bps": float(nt.other_bps),
+                         "top_net_fg": (float(int(fg) in (int(nt.pid), int(nt.ppid) if pd.notna(nt.ppid) else -1))
+                                        if pd.notna(fg) else np.nan),
+                         "top_net_age_log": np.log1p(max(nage, 0)) if pd.notna(nage) else np.nan}
+        else:
+            net_feats = {"top_net_bps": 0.0 if talkers else np.nan, "top_net_fg": np.nan, "top_net_age_log": np.nan}
+        rows.append({**net_feats,
             "browser_cpu_pct": float(g.cpu_pct[g.family.notna()].sum()),
             "top_is_browser_tab": float(top.role == "tab"),
             # busiest process is the foreground app or its child (a browser tab's parent is the
@@ -246,7 +285,7 @@ def attach_sessions(tl: pd.DataFrame, sessions: list[dict]) -> pd.DataFrame:
         in_s = (sec >= b0) & (sec < r1)
         if not in_s.any():
             continue
-        if is_legacy(s):
+        if is_legacy(s) or s.get("failed"):  # failed fault (e.g. peer refused): label would be wrong
             phase[in_s] = "excluded"
             continue
         session[in_s] = s["session_id"]

@@ -22,6 +22,7 @@ COUNTERS = {
     "threads": "Thread Count",
     "read_bps": "IO Read Bytes/sec",
     "write_bps": "IO Write Bytes/sec",
+    "other_bps": "IO Other Bytes/sec",  # socket traffic is counted here (not as read/write)
     "ppid": "Creating Process ID",
 }
 SKIP = {"_Total", "Idle", "System", "Secure System", "Registry", "Memory Compression"}
@@ -68,6 +69,7 @@ class ProcessCollector:
                 "num_handles": _int(arrays["handles"].get(inst)),
                 "read_bps": arrays["read_bps"].get(inst, 0.0),
                 "write_bps": arrays["write_bps"].get(inst, 0.0),
+                "other_bps": arrays["other_bps"].get(inst, 0.0),
             }
 
         started = [i for i in current if i not in self._known]
@@ -107,7 +109,8 @@ class ProcessCollector:
         rows = list(current.items())
         chosen: dict[str, dict] = {}
         keys = [lambda r: r["cpu_pct"], lambda r: r["private_mb"],
-                lambda r: r["num_handles"] or 0, lambda r: r["read_bps"] + r["write_bps"]]
+                lambda r: r["num_handles"] or 0, lambda r: r["read_bps"] + r["write_bps"],
+                lambda r: r["other_bps"]]
         for key in keys:
             for inst, r in sorted(rows, key=lambda x: key(x[1]), reverse=True)[: self.top_k]:
                 chosen[inst] = r

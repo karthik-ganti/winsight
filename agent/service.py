@@ -64,6 +64,7 @@ class LatestSnapshot:
         self.storage = storage
         self.system: dict = {}
         self.processes: list[dict] = []
+        self.net_procs: list[dict] = []
         self._ts = None
 
     def put(self, table: str, rows: list[dict]) -> None:
@@ -73,6 +74,8 @@ class LatestSnapshot:
         elif table == "processes" and rows:
             ts = rows[-1].get("ts")
             self.processes = [r for r in rows if r.get("ts") == ts]
+        elif table == "net_procs":
+            self.net_procs = rows  # one sample (latest) per put
 
     def __getattr__(self, name):
         return getattr(self.storage, name)
@@ -82,7 +85,19 @@ class LatestSnapshot:
         lim = s.get("mem_commit_limit_mb")
         commit = (100 * s["mem_committed_mb"] / lim) if lim and s.get("mem_committed_mb") is not None else None
         return {"cpu_pct": s.get("cpu_pct"), "mem_pct": s.get("mem_pct"), "commit_pct": commit,
-                "disk_busy_pct": s.get("disk_busy_pct"), "top_processes": pick_top(self.processes)}
+                "disk_busy_pct": s.get("disk_busy_pct"), "top_processes": pick_top(self.processes),
+                "net_sent_bps": s.get("net_sent_bps"), "net_recv_bps": s.get("net_recv_bps"),
+                "top_network": pick_talkers(self.net_procs, self.processes)}
+
+
+def pick_talkers(net_procs: list[dict], procs: list[dict], n: int = 5) -> list[dict]:
+    """Programs with remote connections, busiest network traffic first (counts only, no addresses)."""
+    rate = {r.get("pid"): r.get("other_bps") for r in procs}
+    out = [{"pid": int(r["pid"]), "name": str(r.get("name") or "?"), "net_bps": rate.get(r["pid"]),
+            "remote_ips_60s": int(r.get("remote_ips_60s") or 0), "connections": int(r.get("n_conn") or 0),
+            "half_open": int(r.get("n_syn") or 0)}
+           for r in net_procs if (r.get("remote_ips_60s") or r.get("n_syn"))]
+    return sorted(out, key=lambda t: (-(t["net_bps"] or 0), -t["remote_ips_60s"]))[:n]
 
 
 def pick_top(rows: list[dict], n: int = 6) -> list[dict]:
@@ -169,6 +184,8 @@ class CloudLoop(threading.Thread):
               "cpu_pct": get("cpu_pct"), "mem_pct": get("mem_pct"), "commit_pct": get("commit_pct"),
               "disk_busy_pct": get("disk_busy_pct"), "risk": a.get("risk"), "state": a.get("state", "ok"),
               "top_processes": (snap.get("top_processes") or a.get("top_processes") or [])[:12],
+              "net_sent_bps": snap.get("net_sent_bps"), "net_recv_bps": snap.get("net_recv_bps"),
+              "top_network": snap.get("top_network") or [],
               "suspended": self.executor.suspended_list() if self.executor else []}
         return hb
 

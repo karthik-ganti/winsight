@@ -86,6 +86,16 @@ class ProcessInfo(BaseModel):
     tab_label: str | None = Field(default=None, max_length=300)    # e.g. "www.example.com (hidden tab)"
 
 
+class NetTalker(BaseModel):
+    """A program talking to the network: counts only, never addresses."""
+    pid: int
+    name: str = Field(max_length=200)
+    net_bps: float | None = None
+    remote_ips_60s: int = 0
+    connections: int = 0
+    half_open: int = 0
+
+
 class HeartbeatIn(BaseModel):
     ts: float
     cpu_pct: float | None = None
@@ -96,12 +106,15 @@ class HeartbeatIn(BaseModel):
     state: Literal["ok", "warning", "incident"] = "ok"
     top_processes: list[ProcessInfo] = Field(default_factory=list, max_length=20)
     suspended: list[ProcessInfo] = Field(default_factory=list, max_length=50)
+    net_sent_bps: float | None = None
+    net_recv_bps: float | None = None
+    top_network: list[NetTalker] = Field(default_factory=list, max_length=8)
     agent_version: str = ""
 
 
 class IncidentIn(BaseModel):
     agent_incident_id: str = Field(max_length=64)
-    kind: Literal["predicted", "slowdown", "exhaustion", "failure", "suspicious"]
+    kind: Literal["predicted", "slowdown", "exhaustion", "failure", "suspicious", "network"]
     status: Literal["open", "resolved"] = "open"
     started_at: float
     ended_at: float | None = None

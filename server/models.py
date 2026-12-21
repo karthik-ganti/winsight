@@ -71,7 +71,7 @@ class Incident(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
     device_id: Mapped[str] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), index=True)
     agent_incident_id: Mapped[str] = mapped_column(String(64), index=True)  # idempotency key
-    kind: Mapped[str] = mapped_column(String(20))  # predicted / slowdown / exhaustion / failure
+    kind: Mapped[str] = mapped_column(String(20))  # predicted / slowdown / exhaustion / failure / suspicious / network
     status: Mapped[str] = mapped_column(String(20), default="open")  # open / resolved / acknowledged
     started_at: Mapped[float] = mapped_column(Float)
     updated_at: Mapped[float] = mapped_column(Float, default=time.time)

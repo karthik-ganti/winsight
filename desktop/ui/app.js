@@ -11,10 +11,12 @@ const CAUSES = {
   disk_bottleneck: "Disk bottleneck", resource_leak: "Handle / thread leak",
   app_crash: "Application crashes", normal_heavy: "Legitimate heavy workload",
   suspicious: "Suspicious activity", normal: "No known fault pattern",
+  suspicious_upload: "Suspicious upload (data leaving the PC)", network_scan: "Network scan / worm-like",
+  network_flood: "Packet flood from the network",
 };
 const KINDS = {
   predicted: "Slowdown predicted", slowdown: "Slowdown", exhaustion: "Memory exhaustion",
-  failure: "Failures", suspicious: "Suspicious activity",
+  failure: "Failures", suspicious: "Suspicious activity", network: "Unusual network activity",
 };
 const STATES = { ok: "Healthy", warning: "Warning", incident: "Incident" };
 const ACTIONS = {
@@ -49,7 +51,8 @@ const dur = (a, b) => {
 };
 // What caused an incident: the model's diagnosis or, when it sees no known fault pattern
 // ("normal"), the bottleneck resource and the processes the load came from.
-const RESOURCE = { cpu: "High CPU use", memory: "High memory use", disk: "Heavy disk use" };
+const RESOURCE = { cpu: "High CPU use", memory: "High memory use", disk: "Heavy disk use",
+  network: "Heavy network use" };
 const consumerLabel = (c) => c.tab ? `${c.tab.label} in ${c.name}`
   : c.name + (c.services?.length ? ` (${c.services[0]})` : "") + (c.count > 1 ? ` ×${c.count}` : "");
 function causeText(i) {
@@ -64,7 +67,7 @@ function attributionCard(ev) {
   const at = ev.attribution;
   if (!at?.consumers?.length) return "";
   const amount = (c) => at.resource === "memory" ? `${Math.round(c.private_mb)} MB`
-    : at.resource === "disk" ? `${(c.value / 1048576).toFixed(1)} MB/s` : `CPU ${pct(c.cpu_pct)}`;
+    : at.resource === "disk" || at.resource === "network" ? `${(c.value / 1048576).toFixed(1)} MB/s` : `CPU ${pct(c.cpu_pct)}`;
   return `<div class="card"><h2>Where the load came from</h2>
     <p class="small muted">This does not match a fault type WinSight was trained on, so it shows the
       processes that used most of the ${at.resource === "cpu" ? "CPU" : at.resource} in the last minute.</p>
@@ -76,6 +79,37 @@ function attributionCard(ev) {
 }
 
 // "Chrome tab", plus the site in it when the WinSight browser extension is linked.
+// Network (agent >= 0.8): upload/download, programs talking to the network, and network incidents.
+const rate = (bps) => (bps == null ? "-" : bps >= 1048576 ? `${(bps / 1048576).toFixed(1)} MB/s`
+  : `${Math.round(bps / 1024)} KB/s`);
+function networkCard(up, down, talkers) {
+  if (up == null && down == null && !(talkers || []).length) return "";
+  return `<div class="card"><h2>Network</h2>
+    <div class="metrics"><div class="metric"><b>${rate(up)}</b><span>Upload</span></div>
+      <div class="metric"><b>${rate(down)}</b><span>Download</span></div></div>
+    ${(talkers || []).length ? `<div class="table-wrap"><table>
+      <tr><th>Program</th><th class="num">PID</th><th class="num">Traffic</th><th class="num">Addresses/min</th></tr>
+      ${talkers.map((t) => `<tr><td>${esc(t.name)}</td><td class="num">${t.pid}</td><td class="num">${rate(t.net_bps)}</td>
+        <td class="num">${t.remote_ips_60s}${t.half_open ? ` <span class="small muted">(${t.half_open} unanswered)</span>` : ""}</td></tr>`).join("")}
+    </table></div>
+    <p class="small muted">Only counts leave this PC, never the addresses themselves.</p>` : ""}
+  </div>`;
+}
+function networkEvidence(ev) {
+  const n = ev.network;
+  if (!n) return "";
+  return `<div class="card"><h2>Network activity</h2>
+    ${(n.reasons || []).length ? `<ul class="recs">${n.reasons.map((r) => `<li>${esc(r.charAt(0).toUpperCase() + r.slice(1))}</li>`).join("")}</ul>` : ""}
+    <div class="metrics"><div class="metric"><b>${rate(n.up_bps)}</b><span>Upload (1 min)</span></div>
+      <div class="metric"><b>${rate(n.down_bps)}</b><span>Download (1 min)</span></div>
+      <div class="metric"><b>${n.remote_ips == null ? "-" : Math.round(n.remote_ips)}</b><span>Addresses one program contacted</span></div>
+      <div class="metric"><b>${n.rx_pps == null ? "-" : Math.round(n.rx_pps).toLocaleString()}</b><span>Packets in /s</span></div></div>
+    ${(n.talkers || []).length ? `<p class="small">Programs on the network: ${n.talkers.map((t) =>
+      `<b>${esc(t.name)}</b> (${rate(t.net_bps)}, ${t.remote_ips_60s} addresses)`).join(", ")}</p>` : ""}
+    ${(n.kinds || []).includes("flood") ? `<p class="small">The packets come from another device on the network, not from a program on this PC.</p>` : ""}
+  </div>`;
+}
+
 const roleTag = (p) => (p && p.role_label ? ` <span class="small muted">· ${esc(p.role_label)}</span>` +
   (p.tab_label ? `<span class="small">: <b>${esc(p.tab_label)}</b></span>` : "") : "");
 
@@ -149,6 +183,7 @@ async function viewNow() {
               <td class="row"><button data-resume="${i}">Resume</button>
                 <button class="danger" data-end="${i}">End</button></td></tr>`).join("")}
           </table></div></div>` : ""}
+        ${networkCard(sys.net_sent_bps, sys.net_recv_bps, s.top_network)}
         <div class="card"><h2>Recent incidents</h2>
           ${incs.length ? incidentTable(incs) : '<p class="muted">None recorded.</p>'}
           <p class="small"><a href="#/incidents">All incidents</a></p></div>
@@ -298,6 +333,7 @@ async function viewIncident(id) {
       ${ev.time_to_impact_s != null ? `<p><b>Expected impact in about ${Math.round(ev.time_to_impact_s)} s</b></p>` : ""}
       <ul class="recs">${ev.warning_reasons.map((r) => `<li>${esc(r.charAt(0).toUpperCase() + r.slice(1))}</li>`).join("")}</ul>
     </div>` : ""}
+    ${networkEvidence(ev)}
     ${i.cause === "normal" ? attributionCard(ev) : ""}
     <div class="card"><h2>Why the model thinks so</h2>
       <p class="small muted">Signals that pushed the diagnosis towards (red) or away from (green) this cause (SHAP).</p>
