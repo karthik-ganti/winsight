@@ -132,6 +132,7 @@ the response to its heartbeat.
 | FR-A15 | Install on Windows without Python or administrator rights (installer with privacy notice, opt-in remote actions, enrollment code, start at logon, clean uninstall). |
 | FR-A16 | Provide a local dashboard window on the PC that works without internet: live load, history, incidents with explanations, and pausing/resuming/ending a process with the same safety checks as remote actions. |
 | FR-A17 | Keep incidents that could not be sent (offline) on disk and send their latest state when the server is reachable again, also after a restart. |
+| FR-A18 | When an incident matches none of the trained fault types, attribute it instead of reporting "no cause": name the bottleneck resource (CPU, memory or disk) and the processes that used most of it over the last minute, describe them in plain language (including the Windows services inside each service host), and give advice for them. |
 
 ### 3.2 Fault-injection lab
 | ID | Requirement |

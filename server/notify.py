@@ -26,13 +26,16 @@ CAUSE_TEXT = {
     "app_crash": "an application keeps crashing",
     "normal_heavy": "a legitimate heavy workload",
     "suspicious": "suspicious background activity",
-    "normal": "no specific cause",
+    "normal": "no known fault pattern",
 }
 
 
 def format_alert(device: Device, inc: Incident, settings: Settings) -> tuple[str, str]:
     cause = CAUSE_TEXT.get(inc.cause or "", inc.cause or "unknown cause")
-    if inc.uncertain:
+    source = ((inc.evidence or {}).get("attribution") or {}).get("text")
+    if inc.cause == "normal" and source:  # no known fault pattern: where the load came from
+        cause = f"{source[0].lower()}{source[1:]} (not a known fault pattern)"
+    elif inc.uncertain:
         cause = f"uncertain - possibly {cause}"
     head = {"predicted": "Slowdown predicted", "slowdown": "Slowdown detected",
             "exhaustion": "Memory exhaustion", "failure": "Failure detected",

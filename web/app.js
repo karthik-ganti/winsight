@@ -10,7 +10,7 @@ const CAUSES = {
   cpu_runaway: "Runaway CPU process", memory_leak: "Memory leak / exhaustion",
   disk_bottleneck: "Disk bottleneck", resource_leak: "Handle / thread leak",
   app_crash: "Application crashes", normal_heavy: "Legitimate heavy workload",
-  suspicious: "Suspicious activity", normal: "No specific cause",
+  suspicious: "Suspicious activity", normal: "No known fault pattern",
 };
 const KINDS = {
   predicted: "Slowdown predicted", slowdown: "Slowdown", exhaustion: "Memory exhaustion",
@@ -22,6 +22,32 @@ const ACTIONS = {
 };
 
 // ------------------------------------------------------------------ utils --
+// What caused an incident: the model's diagnosis or, when it sees no known fault pattern
+// ("normal"), the bottleneck resource and the processes the load came from.
+const RESOURCE = { cpu: "High CPU use", memory: "High memory use", disk: "Heavy disk use" };
+const consumerLabel = (c) => c.name + (c.services?.length ? ` (${c.services[0]})` : "") + (c.count > 1 ? ` ×${c.count}` : "");
+function causeText(i) {
+  if (i.cause !== "normal") return CAUSES[i.cause] || i.cause || "-";
+  const ev = i.evidence || {};
+  const at = ev.attribution;
+  if (at?.consumers?.length) return `${RESOURCE[at.resource] || "Load"}: ${at.consumers.map(consumerLabel).join(", ")}`;
+  return ev.top_process?.name ? `Busiest process: ${ev.top_process.name}` : CAUSES.normal;
+}
+const uncertainTag = (i) => (i.uncertain && i.cause !== "normal" ? ' <span class="small muted">(uncertain)</span>' : "");
+function attributionCard(ev) {
+  const at = ev.attribution;
+  if (!at?.consumers?.length) return "";
+  const amount = (c) => at.resource === "memory" ? `${Math.round(c.private_mb)} MB`
+    : at.resource === "disk" ? `${(c.value / 1048576).toFixed(1)} MB/s` : `CPU ${pct(c.cpu_pct)}`;
+  return `<div class="card"><h2>Where the load came from</h2>
+    <p class="small muted">This does not match a fault type WinSight was trained on, so it shows the
+      processes that used most of the ${at.resource === "cpu" ? "CPU" : at.resource} in the last minute.</p>
+    <ul class="recs">${at.consumers.map((c) => `<li><b>${esc(c.name)}</b>${c.count > 1 ? ` (${c.count} processes)` : ""}
+      - ${esc(amount(c))}${c.what ? `<div class="small muted">${esc(c.what)}</div>` : ""}
+      ${c.services?.length ? `<div class="small muted">Windows services: ${esc(c.services.join(", "))}</div>` : ""}</li>`).join("")}</ul>
+  </div>`;
+}
+
 // Browser sub-process label ("Chrome tab", "Edge extension") next to the process name.
 function roleTag(p) {
   return p && p.role_label ? ` <span class="small muted">· ${esc(p.role_label)}</span>` : "";
@@ -250,7 +276,7 @@ function incidentTable(incs, devices) {
     ${incs.map((i) => `<tr>
       <td><a href="#/incident/${esc(i.id)}">${esc(KINDS[i.kind] || i.kind)}</a>
           ${names[i.device_id] ? `<div class="small muted">${esc(names[i.device_id])}</div>` : ""}</td>
-      <td>${esc(CAUSES[i.cause] || i.cause || "-")}${i.uncertain ? ' <span class="small muted">(uncertain)</span>' : ""}</td>
+      <td>${esc(causeText(i))}${uncertainTag(i)}</td>
       <td><span class="pill ${esc(i.status)}">${esc(i.status)}</span></td>
       <td class="small">${ago(i.started_at)}</td></tr>`).join("")}</table></div>`;
 }
@@ -274,7 +300,7 @@ async function viewIncident(id) {
       <div class="row small muted"><span>Started ${when(i.started_at)}</span>
         ${i.ended_at ? `<span>Ended ${when(i.ended_at)}</span>` : ""}</div>
       <div class="metrics">
-        <div class="metric"><b>${esc(CAUSES[i.cause] || i.cause || "-")}</b><span>Likely cause</span></div>
+        <div class="metric"><b>${esc(causeText(i))}</b><span>${i.cause === "normal" ? "Cause" : "Likely cause"}</span></div>
         <div class="metric"><b>${i.confidence == null ? "-" : pct(i.confidence * 100)}</b><span>Confidence</span></div>
         <div class="metric"><b>${i.risk == null ? "-" : pct(i.risk * 100)}</b><span>Slowdown risk</span></div>
         <div class="metric"><b>${i.uncertain ? "Yes" : "No"}</b><span>Uncertain</span></div>
@@ -288,6 +314,7 @@ async function viewIncident(id) {
       ${ev.time_to_impact_s != null ? `<p><b>Expected impact in about ${Math.round(ev.time_to_impact_s)} s</b></p>` : ""}
       <ul class="recs">${ev.warning_reasons.map((r) => `<li>${esc(r.charAt(0).toUpperCase() + r.slice(1))}</li>`).join("")}</ul>
     </div>` : ""}
+    ${i.cause === "normal" ? attributionCard(ev) : ""}
     <div class="card"><h2>Why the model thinks so</h2>
       <p class="small muted">Signals that pushed the diagnosis towards (red) or away from (green) this cause (SHAP).</p>
       ${(i.explanation || []).map((f) => `<div class="factor">

@@ -20,6 +20,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
+from agent import attribution as attr_mod
 from agent.browser import role_label
 from ml import dataset as ds
 
@@ -226,6 +227,8 @@ class Engine:
         a["_X_rc"], a["_k"], a["_X_ew"] = X_rc, k, X_ew
         a["top_processes"] = top_processes(run["processes"])
         a["evidence"] = evidence_for(a["cause"], run, a["top_processes"])
+        a["resource"] = attr_mod.bottleneck(tl)
+        a["_procs"] = run["processes"]
         if a["state"] == "ok":
             recent = tl.iloc[-5:]
             for c in ds.PROBE_COLS:
@@ -297,9 +300,17 @@ class Engine:
             escalated = _rank(kind) > _rank(inc["kind"])
             inc["kind"] = kind if escalated or inc["kind"] == "predicted" else inc["kind"]
             changed = escalated or inc.get("cause") != a["cause"] or not inc.get("explanation")
+            # Where the load comes from (bottleneck resource + top consumers). It is the cause the user
+            # sees when the model finds no known fault pattern ("normal").
+            attribution = attr_mod.attribute(a.get("resource", "cpu"), a.get("_procs"))
+            old = (inc.get("evidence") or {}).get("attribution") or {}
+            lead = [(c["name"]) for c in attribution["consumers"][:1]]
+            if a["cause"] == "normal" and (old.get("resource"), [c["name"] for c in old.get("consumers", [])[:1]]) \
+                    != (attribution["resource"], lead):
+                changed = True
             inc.update(risk=round(a["risk"], 3), cause=a["cause"], confidence=round(a["confidence"], 3),
                        uncertain=a["uncertain"],
-                       evidence={**a["evidence"], "candidates": a.get("candidates"),
+                       evidence={**a["evidence"], "attribution": attribution, "candidates": a.get("candidates"),
                                  "cause_probs": a["cause_probs"],
                                  "warning_reasons": a.get("warning_reasons") or [],
                                  "time_to_impact_s": a.get("time_to_impact_s")})
@@ -319,6 +330,8 @@ class Engine:
                        else a["cause"])
                 inc["recommendations"] = [r.format(proc=proc, label=top.get("role_label") or "browser tab")
                                           for r in RECOMMENDATIONS.get(key, RECOMMENDATIONS["normal"])]
+                if a["cause"] == "normal":
+                    inc["recommendations"] = attr_mod.advice(attribution)
                 inc["summary"] = summary_text(inc)
             return inc, changed
         if self.incident is not None:
@@ -340,6 +353,10 @@ def summary_text(inc: dict) -> str:
         what += ": " + inc["warning_reasons"][0]
     cause = inc.get("cause", "unknown").replace("_", " ")
     conf = inc.get("confidence") or 0
+    if inc.get("cause") == "normal":  # no known fault pattern: say where the load came from
+        source = ((inc.get("evidence") or {}).get("attribution") or {}).get("text")
+        return (f"{what}. Cause: {source[0].lower() + source[1:]} (not a known fault pattern)." if source
+                else f"{what}. No known fault pattern and no single process stands out.")
     if inc.get("uncertain"):
         return f"{what}. Cause uncertain (best guess: {cause}, {conf:.0%})."
     return f"{what}. Likely cause: {cause} ({conf:.0%} confidence)."
