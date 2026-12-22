@@ -12,7 +12,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from agent.service import pick_talkers, pick_top
+from agent.service import pick_programs, pick_talkers, pick_top
 
 HEARTBEAT_FRESH_S = 30
 
@@ -92,6 +92,7 @@ class LocalData:
         out["assessment"] = a[0] if a else None
         procs = self._query(db, "SELECT * FROM processes WHERE ts = (SELECT MAX(ts) FROM processes)")
         out["top_processes"] = pick_top(procs, n=8)
+        out["programs"] = pick_programs(procs)
         net = self._query(db, "SELECT * FROM net_procs WHERE ts = (SELECT MAX(ts) FROM net_procs)")
         out["top_network"] = pick_talkers(net, procs)
         meta = dict((r["key"], r["value"]) for r in self._query(db, "SELECT key, value FROM meta"))

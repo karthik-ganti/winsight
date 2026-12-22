@@ -33,6 +33,7 @@ class DeviceScreen extends StatelessWidget {
           final cmds = asList(r[3]);
           final s = asMap(d['status']);
           final procs = asList(s['top_processes']).map(asMap).toList();
+          final progs = asList(s['programs']).map(asMap).toList();
           final paused = asList(s['suspended']).map(asMap).toList();
           final talkers = asList(s['top_network']).map(asMap).toList();
 
@@ -72,17 +73,46 @@ class DeviceScreen extends StatelessWidget {
                   Sparkline(snaps),
                 ],
               ),
-              Section(
-                title: 'Busiest processes',
-                children: [
-                  if (procs.isEmpty) Text('No data yet.', style: muted(context)),
-                  for (final p in procs)
-                    _ProcRow(
-                      p,
-                      trailing: TextButton(onPressed: () => act(p), child: const Text('Act')),
+              if (progs.isNotEmpty)
+                Section(
+                  title: 'Busiest programs',
+                  children: [
+                    for (final g in progs)
+                      _ProgramRow(g, trailing: canAct(g) ? TextButton(onPressed: () => act(g), child: const Text('Act')) : null),
+                    if (progs.any((g) => !canAct(g)))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(adminNote, style: muted(context)),
+                      ),
+                    Theme(
+                      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                      child: ExpansionTile(
+                        title: const Text('Individual processes', style: TextStyle(fontSize: 14)),
+                        tilePadding: EdgeInsets.zero,
+                        childrenPadding: EdgeInsets.zero,
+                        children: [
+                          for (final p in procs)
+                            _ProcRow(
+                              p,
+                              trailing: canAct(p) ? TextButton(onPressed: () => act(p), child: const Text('Act')) : null,
+                            ),
+                        ],
+                      ),
                     ),
-                ],
-              ),
+                  ],
+                )
+              else
+                Section(
+                  title: 'Busiest processes',
+                  children: [
+                    if (procs.isEmpty) Text('No data yet.', style: muted(context)),
+                    for (final p in procs)
+                      _ProcRow(
+                        p,
+                        trailing: canAct(p) ? TextButton(onPressed: () => act(p), child: const Text('Act')) : null,
+                      ),
+                  ],
+                ),
               if (s['net_sent_bps'] != null || s['net_recv_bps'] != null || talkers.isNotEmpty)
                 Section(
                   title: 'Network',
@@ -172,10 +202,42 @@ class DeviceScreen extends StatelessWidget {
   }
 }
 
+/// One program (all its processes together): plain name, file name, process count, totals.
+class _ProgramRow extends StatelessWidget {
+  const _ProgramRow(this.g, {this.trailing});
+  final Json g;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = (g['count'] as num?) ?? 1;
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      title: Wrap(
+        spacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(progName(g), style: const TextStyle(fontWeight: FontWeight.w600)),
+          if (!canAct(g)) LockChip(lockLabel(g), note: '${g['note'] ?? adminNote}'),
+        ],
+      ),
+      subtitle: Text(
+        [
+          '${g['name']}${count > 1 ? ' · $count processes' : ''}',
+          'CPU ${pct(g['total_cpu_pct'] ?? g['cpu_pct'])}',
+          mem(g['total_private_mb'] ?? g['private_mb']),
+        ].join(' · '),
+      ),
+      trailing: trailing,
+    );
+  }
+}
+
 class _ProcRow extends StatelessWidget {
-  const _ProcRow(this.p, {required this.trailing});
+  const _ProcRow(this.p, {this.trailing});
   final Json p;
-  final Widget trailing;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -186,12 +248,20 @@ class _ProcRow extends StatelessWidget {
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
-      title: Text('${p['name']}', overflow: TextOverflow.ellipsis),
+      title: Wrap(
+        spacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(progName(p), overflow: TextOverflow.ellipsis),
+          if (!canAct(p)) LockChip(lockLabel(p), note: '${p['note'] ?? adminNote}'),
+        ],
+      ),
       subtitle: Text(
         [
+          if (exeName(p).isNotEmpty) exeName(p),
           'PID ${p['pid']}',
           if (p['cpu_pct'] is num) 'CPU ${pct(p['cpu_pct'])}',
-          if (p['private_mb'] is num) '${(p['private_mb'] as num).round()} MB',
+          if (p['private_mb'] is num) mem(p['private_mb']),
           if (role.isNotEmpty) role,
         ].join(' · '),
       ),

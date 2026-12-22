@@ -22,8 +22,9 @@ import numpy as np
 import pandas as pd
 
 from agent import attribution as attr_mod
-from agent.browser import role_label
+from agent.browser import browser_family, role_label
 from agent.browser_link import LINK
+from agent import programs
 from ml import dataset as ds
 from ml import netwatch as nw
 
@@ -113,6 +114,12 @@ RECOMMENDATIONS = {
                        "Ending this tab process closes only the tab(s) it hosts; the browser then shows "
                        "'page crashed' on exactly those tabs. Close that site and check your extensions."],
 }
+# Plain cause names (same wording as the dashboards and the app)
+CAUSE_TEXT = {"cpu_runaway": "runaway CPU process", "memory_leak": "memory leak / exhaustion",
+              "disk_bottleneck": "disk bottleneck", "resource_leak": "handle / thread leak",
+              "app_crash": "application crashes", "normal_heavy": "legitimate heavy workload",
+              "suspicious": "suspicious activity", "suspicious_upload": "suspicious upload",
+              "network_scan": "network scan", "network_flood": "packet flood", "normal": "no known fault"}
 NET_CAUSE_BY_KIND = {"upload": "suspicious_upload", "scan": "network_scan", "flood": "network_flood"}
 KIND_BY_CAUSE = {"memory_leak": "exhaustion", "suspicious": "suspicious", "app_crash": "failure",
                  "resource_leak": "failure"}
@@ -203,6 +210,7 @@ class Engine:
         self._net_streak = 0
         self._upload_streak = 0
         self._healthy_since: float | None = None
+        self._switch: tuple[str | None, int] = (None, 0)  # another cause seen n times in a row
         self.last: dict = {}
 
     @property
@@ -313,9 +321,9 @@ class Engine:
                 out[c] = float(tl[c].median()) if tl[c].notna().any() else np.nan
         return out
 
-    def explain(self, a: dict, top: int = 6) -> list:
+    def explain(self, a: dict, top: int = 6, k: int | None = None) -> list:
         """Top SHAP factors for the diagnosed cause (signed, human-readable)."""
-        vals = self._contribs(self.rc["model"], a["_X_rc"], a["_k"])
+        vals = self._contribs(self.rc["model"], a["_X_rc"], a["_k"] if k is None else k)
         cols = self.rc["features"]
         order = np.argsort(-np.abs(vals))[:top]
         xrow = a["_X_rc"].iloc[0]
@@ -341,6 +349,30 @@ class Engine:
         return sv[0, :, k] if sv.ndim == 3 else sv[0]
 
     # ----------------------------------------------------------- incidents --
+    def diagnosis(self, inc: dict, a: dict) -> dict:
+        """The diagnosis the open incident shows. The first known fault stays for the whole incident:
+        when the load stops the model sees "normal" (recovery, not the cause), and a different fault
+        replaces it only when the model is at least as confident or says so 3 times in a row."""
+        new = {"cause": a["cause"], "confidence": a["confidence"], "uncertain": a["uncertain"],
+               "evidence": a["evidence"], "candidates": a.get("candidates"), "cause_probs": a["cause_probs"],
+               "k": a.get("_k"), "fresh": True}
+        old = inc.get("_diag")
+        if old is None or old["cause"] == "normal" or new["cause"] == old["cause"]:
+            self._switch = (None, 0)
+            inc["_diag"] = new
+            return new
+        old = {**old, "fresh": False}
+        if new["cause"] == "normal":
+            return old
+        cand, n = self._switch
+        n = n + 1 if cand == new["cause"] else 1
+        self._switch = (new["cause"], n)
+        if new["confidence"] >= old["confidence"] or n >= 3:
+            self._switch = (None, 0)
+            inc["_diag"] = new
+            return new
+        return old
+
     def update_incident(self, a: dict) -> tuple[dict | None, bool]:
         """Advance the incident state machine. Returns (incident, changed)."""
         now = a["ts"]
@@ -362,10 +394,11 @@ class Engine:
             inc = self.incident
             escalated = _rank(kind) > _rank(inc["kind"])
             inc["kind"] = kind if escalated or inc["kind"] == "predicted" else inc["kind"]
-            changed = escalated or inc.get("cause") != a["cause"] or not inc.get("explanation")
+            d = self.diagnosis(inc, a)
+            changed = escalated or inc.get("cause") != d["cause"] or not inc.get("explanation")
             def tab_sites(ev):  # re-send when the extension names another site, not on every focus change
                 return sorted({t.get("site") for t in ((ev or {}).get("top_process") or {}).get("tabs") or []})
-            if tab_sites(a["evidence"]) and tab_sites(a["evidence"]) != tab_sites(inc.get("evidence")):
+            if tab_sites(d["evidence"]) and tab_sites(d["evidence"]) != tab_sites(inc.get("evidence")):
                 changed = True
             # Where the load comes from (bottleneck resource + top consumers). It is the cause the user
             # sees when the model finds no known fault pattern ("normal").
@@ -378,12 +411,12 @@ class Engine:
             old = (inc.get("evidence") or {}).get("attribution") or {}
             def lead(at):
                 return [(c["name"], (c.get("tab") or {}).get("label")) for c in at.get("consumers", [])[:1]]
-            if a["cause"] == "normal" and (old.get("resource"), lead(old)) != (attribution["resource"], lead(attribution)):
+            if d["cause"] == "normal" and (old.get("resource"), lead(old)) != (attribution["resource"], lead(attribution)):
                 changed = True
-            inc.update(risk=round(a["risk"], 3), cause=a["cause"], confidence=round(a["confidence"], 3),
-                       uncertain=a["uncertain"],
-                       evidence={**a["evidence"], "attribution": attribution, "candidates": a.get("candidates"),
-                                 "cause_probs": a["cause_probs"],
+            inc.update(risk=round(a["risk"], 3), cause=d["cause"], confidence=round(d["confidence"], 3),
+                       uncertain=d["uncertain"],
+                       evidence={**d["evidence"], "attribution": attribution, "candidates": d["candidates"],
+                                 "cause_probs": d["cause_probs"],
                                  "warning_reasons": a.get("warning_reasons") or [],
                                  "time_to_impact_s": a.get("time_to_impact_s")})
             if a.get("warning_reasons"):  # re-send only when a different detector fires, not every 5 s
@@ -392,24 +425,25 @@ class Engine:
             inc["timeline"] = (inc["timeline"] + [{"ts": now, "risk": round(a["risk"], 3),
                                                    "state": a["state"], "cause": a["cause"]}])[-60:]
             if changed:
-                try:
-                    inc["explanation"] = self.explain(a)
-                except Exception:
-                    log.exception("SHAP explanation failed")
-                top = a["evidence"].get("top_process") or {}
-                proc = top.get("name", "a process")
-                cands = (a["evidence"].get("network") or {}).get("candidates") or []
+                if d["fresh"] or not inc.get("explanation"):  # kept diagnosis: keep its explanation
+                    try:
+                        inc["explanation"] = self.explain(a, k=d["k"])
+                    except Exception:
+                        log.exception("SHAP explanation failed")
+                top = d["evidence"].get("top_process") or {}
+                proc = proc_text(top, d["evidence"].get("process_group"))
+                cands = (d["evidence"].get("network") or {}).get("candidates") or []
                 if not top and cands:
                     proc = ("one of these programs (" + ", ".join(cands) + ")" if len(cands) > 1
                             else f"probably {cands[0]}")
                 site = next((t["site"] for t in top.get("tabs") or [] if t.get("frame") == "main"), None)
-                key = a["cause"]
+                key = d["cause"]
                 net_kind = (inc.get("net_kinds") or [None])[0]
                 if inc["kind"] == "network" and key not in nw.NETWORK_CAUSES and net_kind:
                     key = NET_CAUSE_BY_KIND[net_kind]  # the detector's advice when the model names no network cause
-                if a["cause"] == "suspicious" and top.get("role") == "tab":
+                if d["cause"] == "suspicious" and top.get("role") == "tab":
                     key = "suspicious_tab_known" if site else "suspicious_tab"
-                elif site and a["cause"] in ("cpu_runaway", "memory_leak", "normal_heavy"):
+                elif site and d["cause"] in ("cpu_runaway", "memory_leak", "normal_heavy"):
                     proc = f"the {site} tab in {top.get('name')}"  # name the tab, not "chrome"
                 if site and key in nw.NETWORK_CAUSES:
                     proc = f"the {site} tab in {top.get('name')}"
@@ -419,7 +453,9 @@ class Engine:
                 inc["recommendations"] = [r.format_map(fields)
                                           for r in RECOMMENDATIONS.get(key, RECOMMENDATIONS["normal"])]
                 inc["recommendations"] = [r[0].upper() + r[1:] for r in inc["recommendations"]]
-                if a["cause"] == "normal" and inc["kind"] != "network":
+                if top.get("can_act") is False and key in ADMIN_SENSITIVE:
+                    inc["recommendations"] = admin_recommendations(inc["recommendations"], top)
+                if d["cause"] == "normal" and inc["kind"] != "network":
                     inc["recommendations"] = attr_mod.advice(attribution)
                 inc["summary"] = summary_text(inc)
             return inc, changed
@@ -428,6 +464,7 @@ class Engine:
             if now - self._healthy_since >= 60:
                 inc, self.incident = self.incident, None
                 inc.update(status="resolved", ended_at=now)
+                self._switch = (None, 0)
                 return inc, True
         return self.incident, False
 
@@ -441,7 +478,7 @@ def summary_text(inc: dict) -> str:
             "network": "Unusual network activity"}.get(inc["kind"], "Incident")
     if inc["kind"] == "predicted" and inc.get("warning_reasons"):
         what += ": " + inc["warning_reasons"][0]
-    cause = inc.get("cause", "unknown").replace("_", " ")
+    cause = CAUSE_TEXT.get(inc.get("cause"), (inc.get("cause") or "unknown").replace("_", " "))
     conf = inc.get("confidence") or 0
     if inc["kind"] == "network":
         reasons = inc.get("net_reasons") or []
@@ -456,7 +493,7 @@ def summary_text(inc: dict) -> str:
         if inc.get("cause") in nw.NETWORK_CAUSES and not inc.get("uncertain"):
             return f"{what}. Likely cause: {cause} ({conf:.0%} confidence).{src}"
         if inc.get("uncertain"):
-            return f"{what}. Cause uncertain (best guess: {cause}, {conf:.0%}).{src}"
+            return f"{what}. {uncertain_text(inc, cause, conf)}{src}"
         return f"{what}.{src}"
     if inc.get("cause") == "normal":  # no known fault pattern: say where the load came from
         source = ((inc.get("evidence") or {}).get("attribution") or {}).get("text")
@@ -465,8 +502,49 @@ def summary_text(inc: dict) -> str:
     top = (inc.get("evidence") or {}).get("top_process") or {}
     source = f" Source: {top.get('role_label') or top.get('name')} {top['tab_label']}." if top.get("tab_label") else ""
     if inc.get("uncertain"):
-        return f"{what}. Cause uncertain (best guess: {cause}, {conf:.0%}).{source}"
+        return f"{what}. {uncertain_text(inc, cause, conf)}{source}"
     return f"{what}. Likely cause: {cause} ({conf:.0%} confidence).{source}"
+
+
+def uncertain_text(inc: dict, cause: str, conf: float) -> str:
+    """'Uncertain' means the calibrated model cannot rule out another cause (conformal set with more
+    than one member), even when the top cause has a high score: say which."""
+    others = [CAUSE_TEXT.get(c, c.replace("_", " ")) for c in
+              ((inc.get("evidence") or {}).get("candidates") or []) if c != inc.get("cause")]
+    if others:
+        return f"Most likely cause: {cause} ({conf:.0%}), but it could also be {' or '.join(others[:2])}."
+    return f"Most likely cause: {cause} ({conf:.0%}), not certain."
+
+
+# Causes whose advice is "pause / lower / end it": wrong for programs WinSight may not change.
+ADMIN_SENSITIVE = {"cpu_runaway", "memory_leak", "disk_bottleneck", "resource_leak", "suspicious",
+                   "suspicious_upload", "network_scan", "normal_heavy"}
+
+
+def proc_text(top: dict, group: dict | None = None) -> str:
+    """'Python program (python.exe) and its 16 worker processes', 'Google Chrome (chrome.exe)'."""
+    name = top.get("name")
+    if not name:
+        return "a process"
+    friendly = top.get("display_name") or name
+    label = friendly if friendly.lower().removesuffix(".exe") == name.lower().removesuffix(".exe") \
+        else f"{friendly} ({name})"
+    if top.get("tree") and top.get("children"):
+        return f"{label} and its {top['children']} worker processes"
+    if group and group.get("count", 1) > 1:
+        return f"{label} ({group['count']} processes)"
+    return label
+
+
+def admin_recommendations(recs: list[str], top: dict) -> list[str]:
+    """Advice for a program that WinSight may not change (part of Windows / admin service): say why,
+    and what the user can do instead, never "suspend it"."""
+    first = recs[0].split(". ")[0].rstrip(".") + "." if recs else ""
+    _, advice = attr_mod.describe(top.get("name") or "")
+    out = [first, top.get("note") or programs.NOTES["windows_admin"],
+           advice or ("This usually settles on its own. If it keeps coming back, find the program that "
+                      "starts it (for example a vendor utility) and turn that program off.")]
+    return [r for r in out if r]
 
 
 def _rank(kind: str) -> int:
@@ -510,6 +588,7 @@ def network_evidence(a: dict, procs: pd.DataFrame) -> None:
     ev["top_process"] = {"pid": lead["pid"], "name": lead["name"], **row, "net_bps": lead["net_bps"],
                          "remote_ips_60s": lead["remote_ips_60s"], "half_open": lead["half_open"]}
     ev.pop("process_group", None)
+    programs.enrich([ev["top_process"]])
     LINK.enrich([ev["top_process"]])
 
 
@@ -525,17 +604,27 @@ def top_processes(procs: pd.DataFrame, n: int = 8) -> list[dict]:
     if procs.empty:
         return []
     last = procs[procs.ts == procs.ts.max()].sort_values("cpu_pct", ascending=False).head(n)
-    return LINK.enrich([{"pid": int(r.pid), "name": str(r.name), "create_time": _f(r.create_time),
-                         "cpu_pct": _f(r.cpu_pct), "private_mb": _f(r.private_mb),
-                         "handles": int(r.num_handles) if pd.notna(r.num_handles) else None,
-                         **_role_fields(r.name, getattr(r, "role", None))}
-                        for r in last.itertuples()])
+    rows = [{"pid": int(r.pid), "name": str(r.name), "create_time": _f(r.create_time),
+             "exe": getattr(r, "exe", None) if isinstance(getattr(r, "exe", None), str) else None,
+             "cpu_pct": _f(r.cpu_pct), "private_mb": _f(r.private_mb),
+             "handles": int(r.num_handles) if pd.notna(r.num_handles) else None,
+             **_role_fields(r.name, getattr(r, "role", None))}
+            for r in last.itertuples()]
+    programs.enrich(rows)
+    for r in rows:
+        r.pop("exe", None)
+    return LINK.enrich(rows)
 
 
 def _role_fields(name, role) -> dict:
     role = role if isinstance(role, str) else None
     label = role_label(name, role)
     return {"role": role, "role_label": label} if label else {}
+
+
+# Causes whose load is shared by all processes of a program (a worker pool, a browser): name the
+# program, not its busiest single process. Leaks and suspicious activity are per process.
+FAMILY_CAUSES = {"cpu_runaway", "disk_bottleneck", "normal_heavy", "normal"}
 
 
 def evidence_for(cause: str, run: dict, top: list[dict]) -> dict:
@@ -545,34 +634,82 @@ def evidence_for(cause: str, run: dict, top: list[dict]) -> dict:
     if procs.empty:
         return ev
     recent = procs[procs.ts >= procs.ts.max() - 60]
+    recent = recent[(recent.pid != os.getpid()) & ~recent.name.fillna("").str.lower()
+                    .str.removesuffix(".exe").isin(attr_mod.IGNORE)]
+    if recent.empty:
+        return ev
     if "role" not in recent:
         recent = recent.assign(role=None)
+    if "exe" not in recent:
+        recent = recent.assign(exe=None)
     g = recent.groupby(["pid", "create_time"], dropna=False)
     agg = g.agg(name=("name", "last"), ppid=("ppid", "last"), cpu=("cpu_pct", "mean"), role=("role", "last"),
-                m0=("private_mb", "first"), m1=("private_mb", "last"),
+                exe=("exe", "last"), m0=("private_mb", "first"), m1=("private_mb", "last"),
                 h0=("num_handles", "first"), h1=("num_handles", "last"),
                 io=("read_bps", "mean"), wio=("write_bps", "mean")).reset_index()
     agg["mem_growth"] = agg.m1 - agg.m0
     agg["handle_growth"] = agg.h1 - agg.h0
-    agg["io_total"] = agg.io + agg.wio
+    agg["io_total"] = agg.io.fillna(0) + agg.wio.fillna(0)
+    agg["cpu"] = agg.cpu.fillna(0)
     metric = {"memory_leak": "mem_growth", "resource_leak": "handle_growth",
               "disk_bottleneck": "io_total"}.get(cause, "cpu")
     if cause == "app_crash" and not run["proc_events"].empty:
         starts = run["proc_events"][run["proc_events"].kind == "start"]
         if len(starts):
             name = starts.name.value_counts().index[0]
-            ev["top_process"] = {"name": name, "pid": None, "restarts": int(starts.name.value_counts().iloc[0])}
+            ev["top_process"] = {"name": name, "pid": None, "restarts": int(starts.name.value_counts().iloc[0]),
+                                 "display_name": programs.display_name(name)}
             return ev
-    best = agg.sort_values(metric, ascending=False).iloc[0]
-    family = agg[agg.name == best["name"]]
-    ev["top_process"] = {"pid": int(best.pid), "name": str(best["name"]), "ppid": _f(best.ppid),
+    if cause in FAMILY_CAUSES:  # the program whose processes together use the most
+        fam_name = agg.groupby("name")[metric].sum().sort_values(ascending=False).index[0]
+        family = agg[agg.name == fam_name]
+        best = family.sort_values(metric, ascending=False).iloc[0]
+    else:
+        best = agg.sort_values(metric, ascending=False).iloc[0]
+        family = agg[agg.name == best["name"]]
+    exe = best.exe if isinstance(best.exe, str) else None
+    ev["top_process"] = {"pid": int(best.pid), "name": str(best["name"]), "ppid": _f(best.ppid), "exe": exe,
                          "create_time": _f(best.create_time), "cpu_pct": _f(best.cpu),
                          "mem_growth_mb": _f(best.mem_growth), "handle_growth": _f(best.handle_growth),
                          "io_bps": _f(best.io_total), **_role_fields(best["name"], best.role)}
-    LINK.enrich([ev["top_process"]])
     if len(family) > 1:
         now_rows = recent[(recent.ts == recent.ts.max()) & (recent.name == best["name"])]
         ev["process_group"] = {"name": str(best["name"]), "count": int(len(family)),
-                               "cpu_pct_total": _f(now_rows.cpu_pct.sum()),
+                               "cpu_pct_total": _f(min(100.0, now_rows.cpu_pct.sum())),
                                "common_parent": _f(family.ppid.iloc[0]) if family.ppid.nunique() == 1 else None}
+        if cause in FAMILY_CAUSES and not browser_family(str(best["name"])):
+            root = pool_root(family, metric)
+            if root:  # a worker pool: act on the program that started it, and all its workers
+                ev["top_process"] = {**root, "cpu_pct": _f(min(100.0, family.cpu.sum())),
+                                     "io_bps": _f(family.io_total.sum()), "tree": True,
+                                     "children": int(root.pop("children"))}
+    top_proc = ev["top_process"]
+    programs.enrich([top_proc])
+    top_proc.pop("exe", None)
+    if "process_group" in ev:
+        ev["process_group"]["display_name"] = top_proc.get("display_name")
+    LINK.enrich([top_proc])
     return ev
+
+
+def pool_root(family: pd.DataFrame, metric: str) -> dict | None:
+    """The parent of most of a program's busy processes, when it is the same program (python.exe
+    that started python.exe workers): {pid, name, create_time, exe, children} or None."""
+    sub = family.groupby("ppid")[metric].agg(["sum", "size"]).sort_values("sum", ascending=False)
+    if sub.empty or sub.iloc[0]["size"] < 2 or pd.isna(sub.index[0]):
+        return None
+    ppid = int(sub.index[0])
+    try:
+        import psutil
+        p = psutil.Process(ppid)
+        name = p.name()
+        if name.lower() != str(family.name.iloc[0]).lower():
+            return None
+        try:
+            exe = p.exe()
+        except psutil.Error:
+            exe = None
+        return {"pid": ppid, "name": name, "create_time": _f(p.create_time()), "exe": exe,
+                "children": int(sub.iloc[0]["size"])}
+    except Exception:  # noqa: BLE001 - parent gone or not readable
+        return None

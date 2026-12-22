@@ -119,7 +119,10 @@ class Api:
             return {"ok": False, "detail": why}
         try:
             detail = pa.execute(action, target)
-        except Exception as exc:  # noqa: BLE001 - shown to the user, e.g. AccessDenied
+        except Exception as exc:  # noqa: BLE001 - shown to the user
+            if type(exc).__name__ == "AccessDenied":
+                from agent.actions import admin_refusal
+                return {"ok": False, "detail": admin_refusal(name or "This program")}
             return {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
         log.info("local action: %s", detail)
         return {"ok": True, "detail": detail}

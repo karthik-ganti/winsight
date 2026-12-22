@@ -6,7 +6,7 @@ import '../labels.dart';
 import '../push.dart';
 import '../widgets.dart';
 
-const appVersion = '1.0.0';
+const appVersion = '1.0.1';
 
 class SettingsTab extends StatelessWidget {
   const SettingsTab({super.key, required this.onSignOut});

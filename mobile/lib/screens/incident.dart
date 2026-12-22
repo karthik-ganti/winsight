@@ -37,7 +37,7 @@ class _IncidentBody extends StatelessWidget {
     final top = asMap(ev['top_process']);
     final group = asMap(ev['process_group']);
     final explanation = asList(i['explanation']).map(asMap).toList();
-    final candidates = asList(ev['candidates']);
+    final others = asList(ev['candidates']).where((c) => c != i['cause']).toList();
     final reasons = asList(ev['warning_reasons']).map((r) => '$r').toList();
     final recs = asList(i['recommendations']).map((r) => '$r').toList();
     final commands = asList(i['commands']);
@@ -71,13 +71,21 @@ class _IncidentBody extends StatelessWidget {
               Metric(causeText(i), i['cause'] == 'normal' ? 'Cause' : 'Likely cause'),
               Metric(pct01(i['confidence']), 'Confidence'),
               Metric(pct01(i['risk']), 'Slowdown risk'),
-              Metric(i['uncertain'] == true ? 'Yes' : 'No', 'Uncertain'),
+              Metric(
+                i['cause'] == 'normal'
+                    ? '-'
+                    : i['uncertain'] == true
+                    ? 'Not certain'
+                    : 'Clear',
+                'Diagnosis',
+              ),
             ]),
-            if (i['uncertain'] == true) ...[
+            if (i['uncertain'] == true && i['cause'] != 'normal') ...[
               const SizedBox(height: 8),
               Text(
-                'The evidence is not strong enough for a confident diagnosis. '
-                '${candidates.isNotEmpty ? 'Possible causes: ${candidates.map((c) => causes[c] ?? c).join(', ')}.' : 'Treat the cause as a hint.'}',
+                'Most likely ${causes[i['cause']] ?? i['cause']}'
+                '${others.isNotEmpty ? ', but the evidence also fits ${others.map((c) => causes[c] ?? c).join(' or ')}' : ''}. '
+                'Treat it as a strong hint, not a verdict.',
                 style: const TextStyle(fontSize: 13),
               ),
             ],
@@ -127,11 +135,12 @@ class _IncidentBody extends StatelessWidget {
               Text.rich(
                 TextSpan(
                   children: [
-                    const TextSpan(text: 'Most involved process: '),
+                    const TextSpan(text: 'Most involved program: '),
                     TextSpan(
-                      text: '${top['name']}',
+                      text: progName(top),
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
+                    if (exeName(top).isNotEmpty) TextSpan(text: ' (${exeName(top)})', style: muted(context)),
                     if (top['role_label'] != null) TextSpan(text: ' · ${top['role_label']}', style: muted(context)),
                     if (top['tab_label'] != null) TextSpan(text: ': ${top['tab_label']}'),
                     TextSpan(
@@ -148,12 +157,34 @@ class _IncidentBody extends StatelessWidget {
                   ],
                 ),
               ),
-            if (group['count'] != null)
+            if (top['tree'] == true && top['children'] != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
-                  '${group['count']} processes named ${group['name']} use ${pct(group['cpu_pct_total'])} CPU together.',
+                  'It started ${top['children']} worker processes that produce the load; an action on it also '
+                  'applies to all of them.',
                   style: const TextStyle(fontSize: 13),
+                ),
+              )
+            else if (group['count'] != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  '${group['count']} processes of ${group['display_name'] ?? group['name']} use '
+                  '${pct(group['cpu_pct_total'])} CPU together.',
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+            if (top['pid'] != null && !canAct(top))
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    LockChip(lockLabel(top)),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text('${top['note'] ?? adminNote}', style: const TextStyle(fontSize: 13))),
+                  ],
                 ),
               ),
             if (tabs.isNotEmpty)
@@ -178,16 +209,16 @@ class _IncidentBody extends StatelessWidget {
             _Timeline(asList(ev['timeline'])),
           ],
         ),
-        if (recs.isNotEmpty || top['pid'] != null || commands.isNotEmpty)
+        if (recs.isNotEmpty || (top['pid'] != null && canAct(top)) || commands.isNotEmpty)
           Section(
             title: 'What you can do',
             children: [
               if (recs.isNotEmpty) Bullets(recs),
-              if (top['pid'] != null) ...[
+              if (top['pid'] != null && canAct(top)) ...[
                 const SizedBox(height: 10),
                 FilledButton.icon(
                   icon: const Icon(Icons.bolt),
-                  label: Text('Take action on ${top['name']}...', overflow: TextOverflow.ellipsis),
+                  label: Text('Take action on ${progName(top)}...', overflow: TextOverflow.ellipsis),
                   onPressed: () async {
                     final sent = await showActionSheet(
                       context,
@@ -357,9 +388,10 @@ class _Attribution extends StatelessWidget {
                   TextSpan(
                     children: [
                       TextSpan(
-                        text: '${c['name']}',
+                        text: progName(c),
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
+                      if (exeName(c).isNotEmpty) TextSpan(text: ' (${exeName(c)})', style: muted(context)),
                       if (((c['count'] as num?) ?? 1) > 1) TextSpan(text: ' (${c['count']} processes)'),
                       TextSpan(text: ' - ${amount(c)}'),
                     ],

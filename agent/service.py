@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from agent.browser import role_label
 from agent.browser_link import LINK
+from agent.programs import enrich as program_fields, group_programs
 
 if TYPE_CHECKING:  # the ML engine is optional (pandas, xgboost); never import it just for typing
     from .live import Engine
@@ -86,6 +87,7 @@ class LatestSnapshot:
         commit = (100 * s["mem_committed_mb"] / lim) if lim and s.get("mem_committed_mb") is not None else None
         return {"cpu_pct": s.get("cpu_pct"), "mem_pct": s.get("mem_pct"), "commit_pct": commit,
                 "disk_busy_pct": s.get("disk_busy_pct"), "top_processes": pick_top(self.processes),
+                "programs": pick_programs(self.processes),
                 "net_sent_bps": s.get("net_sent_bps"), "net_recv_bps": s.get("net_recv_bps"),
                 "top_network": pick_talkers(self.net_procs, self.processes)}
 
@@ -100,8 +102,17 @@ def pick_talkers(net_procs: list[dict], procs: list[dict], n: int = 5) -> list[d
     return sorted(out, key=lambda t: (-(t["net_bps"] or 0), -t["remote_ips_60s"]))[:n]
 
 
+def _proc(r: dict) -> dict:
+    label = role_label(r.get("name"), r.get("role"))
+    return {"pid": int(r["pid"]), "name": str(r.get("name") or "?"), "exe": r.get("exe"),
+            "create_time": r.get("create_time"), "cpu_pct": r.get("cpu_pct"),
+            "private_mb": r.get("private_mb"), "handles": r.get("num_handles"),
+            **({"role": r.get("role"), "role_label": label} if label else {})}
+
+
 def pick_top(rows: list[dict], n: int = 6) -> list[dict]:
-    """Busiest processes by CPU *and* by memory (a memory hog may use almost no CPU)."""
+    """Busiest processes by CPU *and* by memory (a memory hog may use almost no CPU), with plain
+    program names and whether WinSight may act on them (agent/programs.py)."""
     def key(field):
         return lambda r: -(r.get(field) or 0)
     chosen, seen = [], set()
@@ -109,12 +120,19 @@ def pick_top(rows: list[dict], n: int = 6) -> list[dict]:
         if r.get("pid") in seen:
             continue
         seen.add(r.get("pid"))
-        label = role_label(r.get("name"), r.get("role"))
-        chosen.append({"pid": int(r["pid"]), "name": str(r.get("name") or "?"),
-                       "create_time": r.get("create_time"), "cpu_pct": r.get("cpu_pct"),
-                       "private_mb": r.get("private_mb"), "handles": r.get("num_handles"),
-                       **({"role": r.get("role"), "role_label": label} if label else {})})
+        chosen.append(_proc(r))
+    program_fields(chosen)
+    for c in chosen:
+        c.pop("exe", None)
     return LINK.enrich(sorted(chosen, key=lambda r: -(r.get("cpu_pct") or 0)))
+
+
+def pick_programs(rows: list[dict], n: int = 8) -> list[dict]:
+    """The busiest programs (all processes of one program together), e.g. "Google Chrome, 21
+    processes, CPU 14%". Each entry keeps its busiest process's pid for actions."""
+    procs = [_proc(r) for r in rows if r.get("pid") is not None]
+    program_fields(procs)
+    return LINK.enrich(group_programs(procs, n))
 
 
 class CloudLoop(threading.Thread):
@@ -184,6 +202,7 @@ class CloudLoop(threading.Thread):
               "cpu_pct": get("cpu_pct"), "mem_pct": get("mem_pct"), "commit_pct": get("commit_pct"),
               "disk_busy_pct": get("disk_busy_pct"), "risk": a.get("risk"), "state": a.get("state", "ok"),
               "top_processes": (snap.get("top_processes") or a.get("top_processes") or [])[:12],
+              "programs": (snap.get("programs") or [])[:10],
               "net_sent_bps": snap.get("net_sent_bps"), "net_recv_bps": snap.get("net_recv_bps"),
               "top_network": snap.get("top_network") or [],
               "suspended": self.executor.suspended_list() if self.executor else []}

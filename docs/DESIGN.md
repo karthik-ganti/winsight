@@ -321,3 +321,39 @@ threshold, or when the conformal prediction set has more than one class.
   start time no longer matches (PID reuse).
 * After every action, the agent waits 15 s, checks whether the system recovered and
   reports back, which closes the loop.
+* **No administrator rights, on purpose.** The agent runs as the signed-in user. A monitoring
+  tool that can change any program would be a risk of its own: whoever controls it (or a bug)
+  could stop security software or Windows itself. Windows therefore lets WinSight pause or end
+  only the user's own programs. Parts of Windows (for example `svchost.exe` service hosts) and
+  vendor services that run with administrator (SYSTEM) rights are out of reach: the agent
+  reports them, marks them "Windows" or "Admin only" in every dashboard (no Act / Take action
+  button), and explains why instead of failing with an access error. Their advice says what
+  the user can do instead (let Windows finish, or turn off the program that triggers the load
+  in its own settings or in Windows Services as an administrator).
+
+### 7.1 Plain program names
+
+People do not recognise `svchost.exe` or `Dell.TechHub.Analytics.SubAgent.exe`. For every process
+it reports, the agent adds (agent/programs.py):
+
+| Field | Source |
+|---|---|
+| `display_name` | a small built-in list for names whose file description is unhelpful; else the program file's FileDescription or ProductName (version resource, cached per file); for service hosts the names of the Windows services they run ("Windows service: Windows Update") |
+| `category` | `windows` (file under the Windows folder, or a core process without a file), `browser`, or `app` |
+| `publisher` | the file's CompanyName |
+| `can_act`, `note` | false, with a plain reason, for protected processes, security software, WinSight itself and processes Windows does not let the user change (SYSTEM services, other users) |
+
+The heartbeat also carries `programs`: all sampled processes grouped by program with totals
+("Google Chrome, 21 processes, CPU 14 %, 1.7 GB"). An action on a program row targets its
+busiest process. When the load comes from a worker pool (many processes of one program
+started by one parent of the same program, e.g. a Python script with 16 workers), the incident
+names the parent and an action applies to it and all its workers, instead of naming the single
+busiest process, which can be an unrelated Windows service.
+
+### 7.2 One diagnosis per incident
+
+When a fault stops, the last minutes of an incident look "normal" to the model (recovery, not the
+cause). The incident therefore keeps the first known fault it diagnosed: "normal" never replaces
+it, and another fault replaces it only when the model is at least as confident or names it three
+times in a row. An "uncertain" diagnosis (the calibrated set has more than one cause) is shown as
+"Most likely X (97 %), but it could also be Y" rather than "uncertain (best guess X)".

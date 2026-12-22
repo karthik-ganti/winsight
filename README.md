@@ -105,6 +105,13 @@ rights, a privacy notice to accept, remote actions off unless ticked, then the e
 the dashboard (Devices > Add device). The agent starts at every logon; uninstall from Windows
 Settings > Apps. Unattended: `/VERYSILENT /SUPPRESSMSGBOXES /SERVER=https://<host> /CODE=<CODE>`.
 
+**Why some programs cannot be paused or ended.** The agent deliberately runs without administrator
+rights, so Windows lets it change only the signed-in user's own programs. Parts of Windows (such as
+the `svchost.exe` service hosts) and background services that run with administrator (SYSTEM)
+rights are reported but marked **Windows** or **Admin only** in the dashboards and the app, with
+no action button. Programs are shown by plain name ("Google Chrome, 21 processes") instead of
+only their file name.
+
 The installer also adds **WinSight Dashboard** (Start menu, optional desktop shortcut): a window
 that shows this PC's live load, history chart, incidents with their SHAP explanations, and lets the
 user pause, resume or end a process. It reads the agent's local files, so it works without internet

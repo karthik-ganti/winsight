@@ -60,4 +60,4 @@ def test_summary_uses_attribution_for_normal_cause():
     inc["evidence"] = {}
     assert "no single process stands out" in summary_text(inc)
     inc.update(cause="cpu_runaway", evidence={})
-    assert "Likely cause: cpu runaway" in summary_text(inc)
+    assert "Likely cause: runaway CPU process (99% confidence)" in summary_text(inc)

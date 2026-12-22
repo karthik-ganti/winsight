@@ -50,9 +50,13 @@ def app_headline(device: Device, inc: Incident) -> tuple[str, str]:
     if cause is None:
         body = "Tap to see where the load came from"
     else:
-        body = f"Likely cause: {cause}" + (" (uncertain)" if inc.uncertain else "")
-        if inc.confidence is not None and not inc.uncertain:
-            body += f" · {inc.confidence:.0%} confident"
+        if inc.uncertain:  # the model cannot rule out another cause (see the incident page)
+            body = f"Most likely: {cause}" + (f" ({inc.confidence:.0%})" if inc.confidence is not None else "") \
+                + ", not certain"
+        else:
+            body = f"Likely cause: {cause}"
+            if inc.confidence is not None:
+                body += f" · {inc.confidence:.0%} confident"
     return title, body
 
 

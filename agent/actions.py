@@ -20,18 +20,10 @@ from pathlib import Path
 import psutil
 
 from agent.browser import browser_family, browser_role, role_label
+from agent.programs import NOTES, PROTECTED, display_name, in_windows
 from protocol import ALLOWED_ACTIONS, TAB_ACTIONS, load_public_key, verify_command
 
 log = logging.getLogger("agent.actions")
-
-PROTECTED = {
-    "system", "idle", "registry", "memory compression", "secure system", "smss.exe", "csrss.exe",
-    "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "lsaiso.exe", "svchost.exe",
-    "dwm.exe", "explorer.exe", "fontdrvhost.exe", "sihost.exe", "taskhostw.exe", "ctfmon.exe",
-    "conhost.exe", "msmpeng.exe", "nissrv.exe", "securityhealthservice.exe",
-    "securityhealthsystray.exe", "smartscreen.exe", "audiodg.exe", "spoolsv.exe", "wudfhost.exe",
-    "winsightagent.exe", "winsight.exe", "winsightdashboard.exe",
-}
 
 
 class ActionFailed(Exception):
@@ -63,18 +55,29 @@ class ProcessActions:
         try:
             p = psutil.Process(int(pid))
             name, ctime = p.name(), p.create_time()
-            user = p.username()
+        except psutil.AccessDenied:
+            return False, admin_refusal(target.get("name") or "This program")
         except (psutil.Error, TypeError, ValueError):
-            return False, "process not found"
-        if name.lower() in PROTECTED or p.pid in self.protected_pids or p.pid <= 4:
-            return False, f"{name} is protected"
+            return False, "process not found (it has already ended)"
+        if p.pid in self.protected_pids or name.lower() in ("winsightagent.exe", "winsight.exe"):
+            return False, f"{name} is protected: {NOTES['own']}"
+        if name.lower() in PROTECTED or p.pid <= 4:
+            return False, f"{name} is protected: {NOTES['windows_needed']}"
         want = (target.get("name") or "").lower()
         if want and want.removesuffix(".exe") != name.lower().removesuffix(".exe"):
             return False, "PID now belongs to a different program"
         if target.get("create_time") and abs(float(target["create_time"]) - ctime) > 2:
             return False, "PID was reused by a newer process"
+        try:
+            user = p.username()
+        except psutil.AccessDenied:  # SYSTEM / services: Windows does not even say who owns it
+            return False, admin_refusal(name, p)
+        except psutil.Error:
+            return False, "process not found (it has already ended)"
         if self.user and user != self.user:
-            return False, "process belongs to another user"
+            if user and user.upper().startswith(("NT AUTHORITY", "AUTORITE NT")):
+                return False, admin_refusal(name, p)
+            return False, f"{name}: {NOTES['other_user']}"
         return True, "ok"
 
     def execute(self, action: str, target: dict) -> str:
@@ -196,6 +199,8 @@ class ActionExecutor(ProcessActions):
         before = self.recovery_probe() if self.recovery_probe else {}
         try:
             detail = self.execute(payload["action"], payload["target"])
+        except psutil.AccessDenied:
+            return {"status": "failed", "detail": admin_refusal(payload["target"].get("name") or "This program")}
         except psutil.Error as exc:
             return {"status": "failed", "detail": f"{type(exc).__name__}: {exc}"}
         except ActionFailed as exc:
@@ -225,3 +230,19 @@ class ActionExecutor(ProcessActions):
         self.seen.add(nonce)
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
         self.state_file.write_text(json.dumps(sorted(self.seen)[-5000:]))
+
+
+def admin_refusal(name: str, p: "psutil.Process | None" = None) -> str:
+    """Plain-language refusal for programs that need administrator rights."""
+    exe = None
+    if p is not None:
+        try:
+            exe = p.exe()
+        except psutil.Error:
+            pass
+    friendly = display_name(name, exe)
+    label = f"{friendly} ({name})" if friendly.lower().removesuffix(".exe") != name.lower().removesuffix(".exe") else name
+    if in_windows(exe):
+        return f"{label}: {NOTES['windows_admin']}"
+    return (f"{label} runs with administrator (SYSTEM) rights. WinSight runs without administrator rights, "
+            "so Windows does not let it pause or end this program.")

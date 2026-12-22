@@ -49,11 +49,11 @@ class _ActionSheetState extends State<_ActionSheet> {
   late final List<Json> tabs = mainTabs(widget.proc);
   late String action = widget.preset ?? (tabs.isNotEmpty ? 'close_tab' : 'suspend');
   int tab = 0;
-  bool tree = false;
+  late bool tree = widget.proc['tree'] == true;
   bool confirmed = false;
   bool busy = false;
 
-  bool get canTree => ((asMap(widget.proc['group'])['count'] as num?) ?? 0) > 1;
+  bool get canTree => widget.proc['tree'] == true || ((asMap(widget.proc['group'])['count'] as num?) ?? 0) > 1;
 
   Future<void> _send() async {
     setState(() => busy = true);
@@ -96,7 +96,11 @@ class _ActionSheetState extends State<_ActionSheet> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('Action on ${p['name']} (PID ${p['pid']})', style: Theme.of(context).textTheme.titleMedium),
+                  Text('Action on ${progName(p)}', style: Theme.of(context).textTheme.titleMedium),
+                  Text(
+                    '${((p['count'] as num?) ?? 1) > 1 ? 'Busiest of its ${p['count']} processes: ' : ''}${p['name']}, PID ${p['pid']}',
+                    style: muted(context),
+                  ),
                   const SizedBox(height: 8),
                   for (final e in choices)
                     RadioListTile<String>(
@@ -135,14 +139,15 @@ class _ActionSheetState extends State<_ActionSheet> {
                     CheckboxListTile(
                       value: tree,
                       onChanged: (v) => setState(() => tree = v ?? false),
-                      title: const Text('Also apply to its child processes'),
+                      title: Text('Also apply to its ${p['children'] != null ? '${p['children']} worker' : 'child'} processes'),
                       contentPadding: EdgeInsets.zero,
                       controlAffinity: ListTileControlAffinity.leading,
                     ),
                   const SizedBox(height: 6),
                   Text(
                     'The agent double-checks the request: protected system processes, other users\' processes and the '
-                    'agent itself are always refused. Commands expire after 5 minutes.',
+                    'agent itself are always refused. WinSight runs without administrator rights, so Windows itself '
+                    'blocks changes to administrator programs. Commands expire after 5 minutes.',
                     style: muted(context),
                   ),
                 ],

@@ -90,6 +90,19 @@ class ProcessInfo(BaseModel):
     role_label: str | None = Field(default=None, max_length=80)    # e.g. "Chrome tab"
     tabs: list[TabInfo] = Field(default_factory=list, max_length=6)
     tab_label: str | None = Field(default=None, max_length=300)    # e.g. "www.example.com (hidden tab)"
+    # plain-language fields (agent 0.8.1+, agent/programs.py)
+    display_name: str | None = Field(default=None, max_length=120)  # e.g. "Google Chrome"
+    category: Literal["windows", "browser", "app"] | None = None
+    publisher: str | None = Field(default=None, max_length=120)
+    can_act: bool | None = None                                      # False: Windows / admin service
+    note: str | None = Field(default=None, max_length=400)           # why WinSight cannot change it
+
+
+class ProgramInfo(ProcessInfo):
+    """All processes of one program together; pid etc. are its busiest process (target of actions)."""
+    count: int = 1
+    total_cpu_pct: float | None = None
+    total_private_mb: float | None = None
 
 
 class NetTalker(BaseModel):
@@ -111,6 +124,7 @@ class HeartbeatIn(BaseModel):
     risk: float | None = Field(default=None, ge=0, le=1)
     state: Literal["ok", "warning", "incident"] = "ok"
     top_processes: list[ProcessInfo] = Field(default_factory=list, max_length=20)
+    programs: list[ProgramInfo] = Field(default_factory=list, max_length=12)
     suspended: list[ProcessInfo] = Field(default_factory=list, max_length=50)
     net_sent_bps: float | None = None
     net_recv_bps: float | None = None

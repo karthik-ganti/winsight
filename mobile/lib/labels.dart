@@ -48,6 +48,30 @@ double? asNum(dynamic v) => v is num ? v.toDouble() : null;
 
 String kindText(String? k) => kinds[k] ?? k ?? 'Incident';
 
+/// Plain program name (agent 0.8.1+): "Google Chrome" instead of chrome.exe.
+String progName(Json p) => '${p['display_name'] ?? p['name'] ?? '?'}';
+
+/// The file name when it differs from the plain name, else ''.
+String exeName(Json p) {
+  final d = p['display_name'] as String?, n = '${p['name'] ?? ''}';
+  if (d == null || d.toLowerCase() == n.toLowerCase().replaceAll(RegExp(r'\.exe$'), '')) return '';
+  return n;
+}
+
+/// False for programs WinSight may not change: part of Windows or services with admin rights.
+bool canAct(Json p) => p['can_act'] != false;
+
+String lockLabel(Json p) => p['category'] == 'windows' ? 'Windows' : 'Admin only';
+
+const adminNote =
+    'Some programs are part of Windows or background services with administrator (SYSTEM) rights. '
+    'WinSight runs without administrator rights on purpose, so it cannot pause or end them; it only reports them.';
+
+String mem(dynamic mb) {
+  if (mb is! num) return '-';
+  return mb >= 1024 ? '${(mb / 1024).toStringAsFixed(1)} GB' : '${mb.round()} MB';
+}
+
 String consumerLabel(Json c) {
   final tab = asMap(c['tab']);
   if (tab['label'] != null) return '${tab['label']} in ${c['name']}';

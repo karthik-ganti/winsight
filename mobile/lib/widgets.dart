@@ -328,3 +328,40 @@ typedef Reload = Future<void> Function();
 extension ApiX on Api {
   Future<List<dynamic>> list(String path) async => asList(await get(path));
 }
+
+/// "Windows" / "Admin only" badge for programs WinSight may not change; tap for the reason.
+class LockChip extends StatelessWidget {
+  const LockChip(this.label, {super.key, this.note});
+  final String label;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    final chip = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+      decoration: BoxDecoration(border: Border.all(color: color), borderRadius: BorderRadius.circular(99)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.lock_outline, size: 12, color: color),
+          const SizedBox(width: 3),
+          Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
+        ],
+      ),
+    );
+    if (note == null) return chip;
+    return InkWell(
+      borderRadius: BorderRadius.circular(99),
+      onTap: () => showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(label == 'Windows' ? 'Part of Windows' : 'Needs administrator rights'),
+          content: Text(note!),
+          actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+        ),
+      ),
+      child: chip,
+    );
+  }
+}

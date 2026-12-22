@@ -298,6 +298,27 @@ def test_tab_commands_need_a_tab_and_carry_the_site(env):
     assert top["tab_label"] == "www.miner.test (hidden tab)" and top["tabs"][0]["tab_id"] == 11
 
 
+def test_heartbeat_keeps_plain_program_names(env):
+    """Agent 0.8.1 sends friendly names, programs grouped, and whether WinSight may act on them."""
+    client, _ = env
+    auth = register(client)
+    dev = enroll(client, auth)
+    svc = {"pid": 5332, "name": "svchost.exe", "display_name": "Windows service: Windows Management Instrumentation",
+           "category": "windows", "publisher": "Microsoft", "can_act": False,
+           "note": "Part of Windows. It runs with administrator (SYSTEM) rights..."}
+    hb = {**HEARTBEAT, "ts": time.time(), "top_processes": [svc],
+          "programs": [{"pid": 10, "name": "chrome.exe", "display_name": "Google Chrome", "category": "browser",
+                        "can_act": True, "count": 21, "total_cpu_pct": 14.2, "total_private_mb": 1736.0}, svc]}
+    assert agent_post(client, dev, "/api/agent/heartbeat", hb).status_code == 200
+    status = client.get("/api/devices", headers=auth).json()[0]["status"]
+    assert status["top_processes"][0]["can_act"] is False and "administrator" in status["top_processes"][0]["note"]
+    chrome, host = status["programs"]
+    assert chrome["display_name"] == "Google Chrome" and chrome["count"] == 21 and chrome["total_cpu_pct"] == 14.2
+    assert host["count"] == 1 and host["category"] == "windows"
+    bad = {**hb, "programs": [{**svc, "category": "virus"}]}
+    assert agent_post(client, dev, "/api/agent/heartbeat", bad).status_code == 422
+
+
 def test_network_incident_and_heartbeat_counts(env):
     client, sent = env
     auth = register(client)
@@ -418,3 +439,12 @@ def test_app_download_hidden_then_served(tmp_path):
     r = client.get("/download/app")
     assert r.status_code == 200 and r.content == b"PK-apk"
     assert r.headers["content-type"] == "application/vnd.android.package-archive"
+
+
+def test_app_headline_for_an_uncertain_diagnosis():
+    from types import SimpleNamespace as NS
+
+    from server.notify import app_headline
+    inc = NS(kind="slowdown", cause="cpu_runaway", confidence=0.97, uncertain=True)
+    assert app_headline(NS(name="Laptop"), inc) == ("Slowdown detected on Laptop",
+                                                    "Most likely: Runaway CPU process (97%), not certain")

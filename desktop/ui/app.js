@@ -27,6 +27,17 @@ const ACTIONS = {
 const TAB_ACTIONS = ["close_tab", "discard_tab"];
 // Tabs the WinSight browser extension found in a process (main frames only: those can be closed).
 const mainTabs = (p) => (p?.tabs || []).filter((t) => t.frame !== "embedded" && t.tab_id != null);
+// Plain program names (agent >= 0.8.1): "Google Chrome" instead of chrome.exe, and which programs
+// WinSight may not change (part of Windows, or services with administrator rights).
+const progName = (p) => p?.display_name || p?.name || "?";
+const exeName = (p) => (p?.display_name && p.display_name.toLowerCase() !== String(p.name || "").toLowerCase()
+  .replace(/\.exe$/, "") ? p.name : "");
+const lockTag = (p) => (p?.can_act === false
+  ? ` <span class="lock" title="${esc(p.note || ADMIN_NOTE)}">${p.category === "windows" ? "Windows" : "Admin only"}</span>` : "");
+const ADMIN_NOTE = "Some programs are part of Windows or background services with administrator (SYSTEM) rights. "
+  + "WinSight runs without administrator rights on purpose, so it cannot pause or end them; it only reports them.";
+const mem = (mb) => (mb == null ? "-" : mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
+const others = (i) => ((i.evidence || {}).candidates || []).filter((c) => c !== i.cause);
 
 // ------------------------------------------------------------------ utils --
 function esc(v) {
@@ -62,7 +73,7 @@ function causeText(i) {
   if (at?.consumers?.length) return `${RESOURCE[at.resource] || "Load"}: ${at.consumers.map(consumerLabel).join(", ")}`;
   return ev.top_process?.name ? `Busiest process: ${ev.top_process.name}` : CAUSES.normal;
 }
-const uncertainTag = (i) => (i.uncertain && i.cause !== "normal" ? ' <span class="small muted">(uncertain)</span>' : "");
+const uncertainTag = (i) => (i.uncertain && i.cause !== "normal" ? ' <span class="small muted">(not certain)</span>' : "");
 function attributionCard(ev) {
   const at = ev.attribution;
   if (!at?.consumers?.length) return "";
@@ -142,7 +153,7 @@ async function viewNow() {
   banner(s.agent);
   const sys = s.system || {}, a = s.assessment || {};
   const state = a.state || "ok";
-  const procs = s.top_processes || [], paused = s.suspended || [];
+  const procs = s.top_processes || [], progs = s.programs || [], paused = s.suspended || [];
   if (!s.system) {
     view.innerHTML = `<div class="card empty">No recordings found in ${esc(s.data_dir)}.<br>
       Start the agent and come back in a minute.</div>`;
@@ -165,22 +176,26 @@ async function viewNow() {
       </div>
       <p class="small">Diagnosis: <b>${esc(CAUSES[a.cause] || a.cause || "-")}</b>
         ${a.confidence != null ? ` (${pct(a.confidence * 100)} confident)` : ""}
-        ${a.uncertain ? ' <span class="muted">- uncertain</span>' : ""}
+        ${a.uncertain ? ' <span class="muted">- not certain</span>' : ""}
         <span class="muted"> · WinSight itself uses ${pct(sys.agent_cpu_pct)} CPU, ${num(sys.agent_rss_mb)} MB</span></p>
     </div>
     <div class="cols">
-      <div class="card"><h2>Busiest processes</h2>
-        ${procs.length ? `<div class="table-wrap"><table>
-          <tr><th>Process</th><th class="num">PID</th><th class="num">CPU</th><th class="num">Private MB</th><th></th></tr>
-          ${procs.map((p, i) => `<tr><td>${esc(p.name)}${roleTag(p)}</td><td class="num">${p.pid}</td>
-            <td class="num">${pct(p.cpu_pct)}</td><td class="num">${num(p.private_mb)}</td>
-            <td><button data-proc="${i}">Act</button></td></tr>`).join("")}
-        </table></div>` : '<p class="muted">No data yet.</p>'}
-      </div>
+      ${progs.length ? `<div class="card"><h2>Busiest programs</h2>
+        <div class="table-wrap"><table>
+          <tr><th>Program</th><th class="num">CPU</th><th class="num">Memory</th><th></th></tr>
+          ${progs.map((g, i) => `<tr><td><b>${esc(progName(g))}</b>${lockTag(g)}
+              <div class="small muted">${esc(g.name)}${g.count > 1 ? ` · ${g.count} processes` : ""}${roleTag(g)}</div></td>
+            <td class="num">${pct(g.total_cpu_pct)}</td><td class="num">${mem(g.total_private_mb)}</td>
+            <td>${g.can_act === false ? "" : `<button data-prog="${i}">Act</button>`}</td></tr>`).join("")}
+        </table></div>
+        ${progs.some((g) => g.can_act === false) ? `<p class="small muted"><span class="lock">Windows</span>
+          <span class="lock">Admin only</span> ${esc(ADMIN_NOTE)}</p>` : ""}
+        <details><summary class="small">Individual processes</summary>${procTable(procs)}</details>
+      </div>` : `<div class="card"><h2>Busiest processes</h2>${procTable(procs)}</div>`}
       <div>
         ${paused.length ? `<div class="card"><h2>Paused by WinSight</h2>
           <div class="table-wrap"><table><tr><th>Process</th><th class="num">PID</th><th></th></tr>
-            ${paused.map((p, i) => `<tr><td>${esc(p.name)}${roleTag(p)}</td><td class="num">${p.pid}</td>
+            ${paused.map((p, i) => `<tr><td>${esc(progName(p))}${roleTag(p)}</td><td class="num">${p.pid}</td>
               <td class="row"><button data-resume="${i}">Resume</button>
                 <button class="danger" data-end="${i}">End</button></td></tr>`).join("")}
           </table></div></div>` : ""}
@@ -192,6 +207,8 @@ async function viewNow() {
     </div>`;
   view.querySelectorAll("[data-proc]").forEach((b) =>
     b.addEventListener("click", () => actionDialog(procs[+b.dataset.proc])));
+  view.querySelectorAll("[data-prog]").forEach((b) =>
+    b.addEventListener("click", () => actionDialog(progs[+b.dataset.prog])));
   view.querySelectorAll("[data-resume]").forEach((b) =>
     b.addEventListener("click", () => actionDialog(paused[+b.dataset.resume], "resume")));
   view.querySelectorAll("[data-end]").forEach((b) =>
@@ -297,6 +314,17 @@ function bindRows() {
     r.addEventListener("click", () => (location.hash = `#/incident/${r.dataset.inc}`)));
 }
 
+function procTable(procs) {
+  if (!procs.length) return '<p class="muted">No data yet.</p>';
+  return `<div class="table-wrap"><table>
+    <tr><th>Process</th><th class="num">PID</th><th class="num">CPU</th><th class="num">Memory</th><th></th></tr>
+    ${procs.map((p, i) => `<tr><td>${esc(progName(p))}${lockTag(p)}${roleTag(p)}
+        ${exeName(p) ? `<div class="small muted">${esc(exeName(p))}</div>` : ""}</td><td class="num">${p.pid}</td>
+      <td class="num">${pct(p.cpu_pct)}</td><td class="num">${mem(p.private_mb)}</td>
+      <td>${p.can_act === false ? "" : `<button data-proc="${i}">Act</button>`}</td></tr>`).join("")}
+  </table></div>`;
+}
+
 async function viewIncidents() {
   const incs = await api().incidents();
   view.innerHTML = `<h1>Incidents</h1>
@@ -324,11 +352,11 @@ async function viewIncident(id) {
         <div class="metric"><b>${esc(causeText(i))}</b><span>${i.cause === "normal" ? "Cause" : "Likely cause"}</span></div>
         <div class="metric"><b>${i.confidence == null ? "-" : pct(i.confidence * 100)}</b><span>Confidence</span></div>
         <div class="metric"><b>${i.risk == null ? "-" : pct(i.risk * 100)}</b><span>Slowdown risk</span></div>
-        <div class="metric"><b>${i.uncertain ? "Yes" : "No"}</b><span>Uncertain</span></div>
+        <div class="metric"><b>${i.cause === "normal" ? "-" : i.uncertain ? "Not certain" : "Clear"}</b><span>Diagnosis</span></div>
       </div>
-      ${i.uncertain ? `<p class="small">The evidence is not strong enough for a confident diagnosis.
-        ${ev.candidates?.length ? `Possible causes: <b>${ev.candidates.map((c) => esc(CAUSES[c] || c)).join(", ")}</b>.`
-                                 : "Treat the cause as a hint."}</p>` : ""}
+      ${i.uncertain && i.cause !== "normal" ? `<p class="small">Most likely <b>${esc(CAUSES[i.cause] || i.cause)}</b>${
+        others(i).length ? `, but the evidence also fits <b>${others(i).map((c) => esc(CAUSES[c] || c)).join(" or ")}</b>` : ""}.
+        Treat it as a strong hint, not a verdict.</p>` : ""}
     </div>
     ${ev.warning_reasons?.length ? `<div class="card"><h2>Why WinSight warned</h2>
       ${ev.time_to_impact_s != null ? `<p><b>Expected impact in about ${Math.round(ev.time_to_impact_s)} s</b></p>` : ""}
@@ -344,12 +372,15 @@ async function viewIncident(id) {
       </div>`).join("") || '<p class="muted">No explanation available.</p>'}
     </div>
     <div class="card"><h2>Evidence</h2>
-      ${top ? `<p>Most involved process: <b>${esc(top.name)}</b>${roleTag(top)}${top.pid ? ` (PID ${top.pid})` : ""}
+      ${top ? `<p>Most involved program: <b>${esc(progName(top))}</b>${lockTag(top)}${roleTag(top)}
+        <span class="small muted">(${esc(top.name)}${top.pid ? `, PID ${top.pid}` : ""})</span>
         ${top.cpu_pct != null ? `- CPU ${pct(top.cpu_pct)}` : ""}
         ${top.mem_growth_mb ? `- memory +${Math.round(top.mem_growth_mb)} MB/min` : ""}
         ${top.handle_growth ? `- handles +${Math.round(top.handle_growth)}/min` : ""}
         ${top.restarts ? `- ${top.restarts} restarts` : ""}</p>` : ""}
-      ${group ? `<p class="small">${group.count} processes named <b>${esc(group.name)}</b>
+      ${top?.tree && top.children ? `<p class="small">It started <b>${top.children} worker processes</b> that
+        produce the load; an action on it also applies to all of them.</p>`
+      : group ? `<p class="small">${group.count} processes of <b>${esc(group.display_name || group.name)}</b>
         use ${pct(group.cpu_pct_total)} CPU together.</p>` : ""}
       ${mainTabs(top).length ? `<p class="small">Browser tab${mainTabs(top).length > 1 ? "s" : ""} in this process:
         ${mainTabs(top).map((t) => `<b>${esc(t.site || "new tab")}</b>${t.title ? ` "${esc(t.title)}"` : ""}
@@ -362,7 +393,9 @@ async function viewIncident(id) {
     </div>
     <div class="card"><h2>What you can do</h2>
       <ul class="recs">${(i.recommendations || []).map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
-      ${top && top.pid && i.status === "open" ? `<p><button class="primary" id="act">Take action on ${esc(top.name)}...</button></p>` : ""}
+      ${top && top.pid && top.can_act === false ? `<p class="small note"><span class="lock">${top.category === "windows"
+        ? "Windows" : "Admin only"}</span> ${esc(top.note || ADMIN_NOTE)}</p>`
+      : top && top.pid && i.status === "open" ? `<p><button class="primary" id="act">Take action on ${esc(progName(top))}...</button></p>` : ""}
     </div>`;
   $("#act")?.addEventListener("click", () => actionDialog({ ...top, group }));
 }
@@ -379,12 +412,13 @@ function timelineTable(tl) {
 // ----------------------------------------------------------------- action --
 function actionDialog(proc, preset = null) {
   const m = $("#modal");
-  const canTree = proc.group && proc.group.count > 1;
+  const canTree = proc.tree || (proc.group && proc.group.count > 1);
   const tabs = mainTabs(proc);
   const actions = Object.entries(ACTIONS).filter(([k]) => tabs.length || !TAB_ACTIONS.includes(k));
   if (tabs.length && !preset) preset = "close_tab";
   m.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="mt">
-    <h2 id="mt">Action on ${esc(proc.name)} (PID ${proc.pid})</h2>
+    <h2 id="mt">Action on ${esc(progName(proc))}</h2>
+    <p class="small muted">${proc.count > 1 ? `Busiest of its ${proc.count} processes: ` : ""}${esc(proc.name)}, PID ${proc.pid}</p>
     <form id="af">
       <label>Action <select name="action">${actions
         .map(([k, v]) => `<option value="${k}" ${k === preset ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
@@ -392,10 +426,11 @@ function actionDialog(proc, preset = null) {
         ${t.title ? `- ${esc(t.title.slice(0, 40))}` : ""} (${t.focused ? "in front" : t.visible ? "visible" : "hidden"})</option>`).join("")}</select></label>
         <p class="small muted">Closing or discarding a tab leaves the rest of the browser running. Ending the
           process closes every tab listed here.</p>` : ""}
-      ${canTree ? `<label class="row" style="font-weight:400"><input type="checkbox" name="tree">
-        Also apply to its child processes</label>` : ""}
+      ${canTree ? `<label class="row" style="font-weight:400"><input type="checkbox" name="tree" ${proc.tree ? "checked" : ""}>
+        Also apply to its ${proc.children ? `${proc.children} worker` : "child"} processes</label>` : ""}
       <p class="small muted">Protected Windows processes, other users' programs and WinSight itself are
-        always refused. Ending a program can lose its unsaved work.</p>
+        always refused. WinSight runs without administrator rights, so Windows itself blocks changes to
+        administrator programs. Ending a program can lose its unsaved work.</p>
       <label class="row" style="font-weight:400"><input type="checkbox" name="confirm" required>
         I understand this changes a running program on this PC.</label>
       <div class="row"><button type="button" id="cancel">Cancel</button>

@@ -135,6 +135,8 @@ the response to its heartbeat.
 | FR-A18 | When an incident matches none of the trained fault types, attribute it instead of reporting "no cause": name the bottleneck resource (CPU, memory or disk) and the processes that used most of it over the last minute, describe them in plain language (including the Windows services inside each service host), and give advice for them. |
 | FR-A19 | With the optional WinSight browser extension (Chrome, Edge, Brave), name the tab behind a busy browser process: map every tab to its Windows process exactly (the extension's frame process id equals the tab process's --renderer-client-id), show the site in process lists, attributions, recommendations and incident summaries, and let the user close or discard one tab locally or remotely. Only site names leave the extension (titles opt-in, incognito never); the link is local (native messaging and files), with no network port. |
 | FR-A20 | Watch the network without administrator rights: TCP/UDP counters (failed and reset connections, retransmissions, datagrams to closed ports), packets per second on the network cards, CPU time in interrupts/DPCs, and per program the number of connections, unanswered connection attempts and distinct remote addresses in the last minute, plus its network traffic (Windows' per-process "other I/O", counted only for programs with remote connections). Detect a sustained upload, scan-like behaviour and a packet flood with documented rules (ml/netwatch.py) and open a "network" incident even when the PC is not slow; an upload becomes an alarm only when the root-cause model's top cause is a suspicious upload for one minute (backups and cloud sync upload too). Name the program behind a scan; for an upload list the programs that held a connection all minute, most likely first, without naming one (the per-program counter is unreliable for network traffic); none for a flood, which comes from another machine. Only counts are stored or sent; remote addresses are kept in memory for one minute to count them. |
+| FR-A21 | Report programs in plain words: a friendly name (from the program file or the names of the Windows services it hosts), its publisher, whether it is part of Windows, and the busiest programs with all their processes together. Mark the programs WinSight may not change (part of Windows, security software, services with administrator rights, other users) with the reason, and never advise pausing them. |
+| FR-A22 | Keep one diagnosis per incident: recovery ("normal") never replaces a diagnosed fault; another fault replaces it only when at least as confident or seen 3 times in a row. For a worker pool name the program that started the workers and act on it with all its workers. |
 
 ### 3.2 Fault-injection lab
 | ID | Requirement |
@@ -182,13 +184,14 @@ the response to its heartbeat.
 | FR-W8 | Show upload/download and the programs talking to the network (traffic, addresses per minute, unanswered attempts), and for network incidents the detector reasons and the programs involved. |
 | FR-W7 | Show the site of browser tab processes (when the extension is linked) and offer "Close tab" and "Discard tab" for one tab of that process. |
 | FR-W9 | On Android phones, offer the Android app in a dismissible banner (hidden for 30 days after dismissing) and under Settings, when the server hosts it. |
+| FR-W10 | Show the busiest programs by plain name with their process count and totals (individual processes on request); mark programs WinSight may not change as "Windows" or "Admin only" with the reason, without an Act / Take action button. |
 
 ### 3.6 Android app
 
 | ID | Requirement |
 |---|---|
 | FR-P1 | Sign in to the user's WinSight server over HTTPS and stay signed in for 30 days, with the session token in Android's encrypted storage. |
-| FR-P2 | Show devices (live metrics, one-hour chart, busiest processes, network, paused programs) and incidents (cause, confidence, uncertainty, why we warned, SHAP factors, evidence, network details, recommendations), refreshing while on screen. |
+| FR-P2 | Show devices (live metrics, one-hour chart, busiest programs by plain name with "Windows" / "Admin only" marks, network, paused programs) and incidents (cause, confidence, uncertainty, why we warned, SHAP factors, evidence, network details, recommendations), refreshing while on screen. |
 | FR-P3 | Send remote actions (including tab actions) only after the user confirms, with the same choices as the web dashboard. |
 | FR-P4 | Receive incident alerts while the app is closed; tapping an alert opens that incident, with its details loaded from the WinSight server. |
 | FR-P5 | Create enrollment codes for new PCs and change the Telegram and e-mail alert settings. |
@@ -253,7 +256,9 @@ contains {cpu_runaway, normal_heavy} → the dashboard shows "uncertain" with bo
 asks the owner to judge, instead of recommending to end the process.
 
 **UC-5 Protected target.** A command targets explorer.exe → the agent refuses
-("explorer.exe is protected") and reports the refusal.
+("explorer.exe is protected") and reports the refusal. A command that targets a service running
+with administrator (SYSTEM) rights is refused with the reason ("runs with administrator rights;
+WinSight runs without administrator rights"), and the dashboards do not offer it in the first place.
 
 **UC-6 Data collection.** The researcher starts the agent and a campaign → the lab runs randomised
 labeled sessions unattended → the dataset builder and training scripts produce models and reports.

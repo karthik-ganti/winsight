@@ -1,6 +1,6 @@
 /* Service worker: caches the app shell so the dashboard opens instantly and works
    as an installed app; API calls always go to the network. */
-const CACHE = "winsight-v8";
+const CACHE = "winsight-v9";
 const SHELL = ["/", "/static/app.js", "/static/style.css", "/static/icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {

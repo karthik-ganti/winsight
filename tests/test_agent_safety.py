@@ -12,6 +12,7 @@ import psutil
 import pytest
 
 from agent.actions import ActionExecutor
+from agent.programs import PROTECTED
 from protocol import (REPLAY_WINDOW_S, new_private_key, public_key_pem, request_signature,
                       sign_command, verify_request)
 
@@ -137,7 +138,41 @@ def test_pid_reuse_and_name_mismatch_refused(key, executor, sleeper):
 
 
 def test_missing_process(key, executor):
-    assert executor.handle(command(key, "terminate", 999_999_999, "x.exe"))["detail"] == "process not found"
+    assert executor.handle(command(key, "terminate", 999_999_999, "x.exe"))["detail"].startswith("process not found")
+
+
+def test_system_processes_explain_administrator_rights(executor):
+    """A SYSTEM service (svchost) is refused with the reason, not "process not found"."""
+    for p in psutil.process_iter(["name"]):
+        if (p.info["name"] or "").lower() != "svchost.exe":
+            continue
+        try:
+            p.username()
+            continue  # a user-session svchost; we want one owned by SYSTEM
+        except psutil.AccessDenied:
+            pass
+        except psutil.Error:
+            continue
+        ok, why = executor.check_target({"pid": p.pid, "name": "svchost.exe", "create_time": p.create_time()})
+        assert not ok and "protected" in why and "not found" not in why
+        break
+    # a non-protected program run by SYSTEM: the administrator-rights explanation
+    for p in psutil.process_iter(["name"]):
+        name = (p.info["name"] or "")
+        if not name or name.lower() in PROTECTED or p.pid <= 4:
+            continue
+        try:
+            p.username()
+            continue
+        except psutil.AccessDenied:
+            pass
+        except psutil.Error:
+            continue
+        ok, why = executor.check_target({"pid": p.pid, "name": name})
+        if why.startswith("process not found"):
+            continue  # exited meanwhile
+        assert not ok and "administrator" in why, why
+        break
 
 
 def test_terminate_tree(key, executor):

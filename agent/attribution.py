@@ -164,6 +164,11 @@ def attribute(resource: str, procs: pd.DataFrame, own_pid: int | None = None, to
             names = [s for p in pids[:3] for s in svc.get(p, [])]
             if names:
                 c["services"] = list(dict.fromkeys(names))[:4]
+        try:  # plain name, and whether WinSight may change it (Windows / admin services: no)
+            from agent.programs import program_info
+            c.update(program_info(str(name), None, pids[0] if pids else None, None, c.get("services")))
+        except Exception:  # noqa: BLE001
+            pass
         if browser_family(str(name)):  # name the tab behind the busiest browser process
             if link is None:
                 from agent.browser_link import LINK as link
@@ -206,8 +211,12 @@ def advice(attr: dict) -> list[str]:
         return ["No known fault pattern and no single process stands out; keep monitoring."]
     recs = [c["advice"] for c in cons if c.get("advice")]
     first = cons[0]
-    if not first.get("advice"):
-        what = f"{first['name']}" + (f" ({first['services'][0]})" if first.get("services") else "")
+    what = f"{first['name']}" + (f" ({first['services'][0]})" if first.get("services") else "")
+    if first.get("can_act") is False and first.get("note"):  # Windows / admin service: say why not
+        recs = [r for r in recs if r != first.get("advice")]
+        recs.insert(0, f"{what} used most of the {attr['resource']}. {first['note']}"
+                    + (f" {first['advice']}" if first.get("advice") else ""))
+    elif not first.get("advice"):
         recs.insert(0, f"{what} used most of the {attr['resource']}. "
                        "If you started it, this is expected; otherwise lower its priority or pause it.")
     recs.append("This load does not match a known fault pattern, so WinSight reports where it came from "

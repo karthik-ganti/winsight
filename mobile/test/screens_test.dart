@@ -151,6 +151,51 @@ final normalIncident = {
   },
 };
 
+// Agent 0.8.1: programs grouped, plain names, and programs WinSight may not change.
+const wmiNote =
+    'Part of Windows. It runs with administrator (SYSTEM) rights, and WinSight runs without administrator '
+    'rights, so it cannot pause or end it.';
+final device2 = {
+  ...device,
+  'id': 'd2',
+  'agent_version': '0.8.1',
+  'status': {
+    ...(device['status'] as Map<String, dynamic>),
+    'programs': [
+      {
+        'pid': 7100, 'name': 'python.exe', 'display_name': 'Python program', 'category': 'app', 'can_act': true,
+        'count': 17, 'total_cpu_pct': 92.0, 'total_private_mb': 640.0, 'create_time': now - 300,
+      },
+      {
+        'pid': 4410, 'name': 'chrome.exe', 'display_name': 'Google Chrome', 'category': 'browser', 'can_act': true,
+        'count': 21, 'total_cpu_pct': 5.0, 'total_private_mb': 1736.0, 'publisher': 'Google LLC',
+      },
+      {
+        'pid': 5332, 'name': 'svchost.exe', 'display_name': 'Windows service: Windows Management Instrumentation',
+        'category': 'windows', 'can_act': false, 'note': wmiNote, 'count': 1, 'total_cpu_pct': 6.5,
+        'total_private_mb': 30.0,
+      },
+    ],
+  },
+};
+final wmiIncident = {
+  ...cpuIncident,
+  'id': 'i4',
+  'confidence': 0.97,
+  'uncertain': true,
+  'summary': 'The system is responding slowly. Most likely cause: runaway CPU process (97%), but it could also be '
+      'suspicious activity.',
+  'commands': [],
+  'recommendations': ['Windows service: Windows Management Instrumentation (svchost.exe) is using most of the CPU.', wmiNote],
+  'evidence': {
+    'candidates': ['cpu_runaway', 'suspicious'],
+    'top_process': {
+      'pid': 5332, 'name': 'svchost.exe', 'display_name': 'Windows service: Windows Management Instrumentation',
+      'category': 'windows', 'can_act': false, 'note': wmiNote, 'cpu_pct': 6.5,
+    },
+  },
+};
+
 final posted = <String, Map<String, dynamic>>{};
 
 http.Client fakeServer({int status = 200}) => MockClient((req) async {
@@ -163,6 +208,9 @@ http.Client fakeServer({int status = 200}) => MockClient((req) async {
   final Object? body = switch (p) {
     '/api/devices' => [device],
     '/api/devices/d1' => device,
+    '/api/devices/d2' => device2,
+    '/api/devices/d2/snapshots' || '/api/devices/d2/commands' => [],
+    '/api/incidents/i4' => wmiIncident,
     '/api/devices/d1/snapshots' => [
       for (var k = 0; k < 30; k++) {'ts': now - (29 - k) * 120, 'cpu_pct': 20 + k * 2.5, 'mem_pct': 60, 'risk': k / 30},
     ],
@@ -239,6 +287,43 @@ void main() {
     expect(body['tab_id'], 31);
     expect(body['site'], 'www.youtube.com');
     expect(body['confirm'], true);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('busiest programs show plain names and lock programs WinSight cannot change', (tester) async {
+    await show(tester, const DeviceScreen('d2'), width: 640);
+    expect(find.text('Busiest programs'), findsOneWidget);
+    expect(find.text('Python program'), findsOneWidget);
+    expect(find.text('Google Chrome'), findsOneWidget);
+    expect(find.text('Windows service: Windows Management Instrumentation'), findsOneWidget);
+    expect(find.textContaining('python.exe · 17 processes · CPU 92%'), findsOneWidget);
+    expect(find.textContaining('1.7 GB'), findsOneWidget);
+    expect(find.text('Windows'), findsOneWidget); // lock badge
+    expect(find.text('Act'), findsNWidgets(2)); // not on the Windows service
+    expect(find.text(adminNote), findsOneWidget);
+    await tester.tap(find.text('Windows'));
+    await tester.pumpAndSettle();
+    expect(find.text('Part of Windows'), findsOneWidget);
+    expect(find.text(wmiNote), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Act').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Action on Python program'), findsOneWidget);
+    expect(find.textContaining('Busiest of its 17 processes: python.exe, PID 7100'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('incident on a Windows program explains why and offers no action', (tester) async {
+    await show(tester, const IncidentScreen('i4'), width: 640);
+    expect(find.text('Not certain'), findsOneWidget);
+    expect(find.textContaining('but the evidence also fits Suspicious activity'), findsOneWidget);
+    await scrollTo(tester, find.text('What you can do'));
+    expect(find.textContaining('Most involved program: Windows service', findRichText: true), findsOneWidget);
+    expect(find.text(wmiNote), findsWidgets);
+    expect(find.textContaining('Take action on'), findsNothing);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 
