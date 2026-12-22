@@ -106,3 +106,19 @@ def test_incident_keeps_its_diagnosis_while_the_pc_recovers(tmp_path):
     assert inc["cause"] == "suspicious"
     inc, _ = eng.update_incident(_assess("memory_leak", 0.99))  # at least as confident: at once
     assert inc["cause"] == "memory_leak"
+
+
+def test_incident_keeps_the_peak_program_while_the_load_fades(tmp_path):
+    eng = Engine(tmp_path, LiveBuffer())
+    peak = _assess("cpu_runaway", 0.97)
+    peak["evidence"] = {"top_process": {"pid": 4536, "name": "python.exe", "cpu_pct": 100.0, "tree": True,
+                                        "children": 48}, "process_group": {"count": 48}}
+    eng.update_incident(peak)
+    fade = _assess("cpu_runaway", 0.99)
+    fade["evidence"] = {"top_process": {"pid": 26172, "name": "python.exe", "cpu_pct": 3.0}}
+    inc, _ = eng.update_incident(fade)
+    assert inc["evidence"]["top_process"]["pid"] == 4536 and inc["evidence"]["process_group"]["count"] == 48
+    worse = _assess("cpu_runaway", 0.99)
+    worse["evidence"] = {"top_process": {"pid": 777, "name": "other.exe", "cpu_pct": 90.0}}
+    inc, _ = eng.update_incident(worse)  # a new, comparably busy culprit is named
+    assert inc["evidence"]["top_process"]["pid"] == 777 and "process_group" not in inc["evidence"]

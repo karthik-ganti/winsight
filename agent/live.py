@@ -357,6 +357,13 @@ class Engine:
                "evidence": a["evidence"], "candidates": a.get("candidates"), "cause_probs": a["cause_probs"],
                "k": a.get("_k"), "fresh": True}
         old = inc.get("_diag")
+        if old is not None and new["cause"] == old["cause"] and fading(old["evidence"], new["evidence"]):
+            # same fault while the load fades: keep the program found at the peak, not whichever
+            # process happens to be busiest on the way down
+            new["evidence"] = {**new["evidence"], **{k: old["evidence"][k] for k in ("top_process", "process_group")
+                                                     if k in old["evidence"]}}
+            if "process_group" not in old["evidence"]:
+                new["evidence"].pop("process_group", None)
         if old is None or old["cause"] == "normal" or new["cause"] == old["cause"]:
             self._switch = (None, 0)
             inc["_diag"] = new
@@ -514,6 +521,15 @@ def uncertain_text(inc: dict, cause: str, conf: float) -> str:
     if others:
         return f"Most likely cause: {cause} ({conf:.0%}), but it could also be {' or '.join(others[:2])}."
     return f"Most likely cause: {cause} ({conf:.0%}), not certain."
+
+
+def fading(old_ev: dict, new_ev: dict) -> bool:
+    """True when the newly named process uses less than half the CPU of the one named before (the
+    fault is ending, or the busiest process changed to an unrelated, smaller one)."""
+    o, n = old_ev.get("top_process") or {}, new_ev.get("top_process") or {}
+    if not o.get("pid") or o.get("pid") == n.get("pid"):
+        return False
+    return (n.get("cpu_pct") or 0) < 0.5 * (o.get("cpu_pct") or 0)
 
 
 # Causes whose advice is "pause / lower / end it": wrong for programs WinSight may not change.
