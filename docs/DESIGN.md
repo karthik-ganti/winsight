@@ -234,8 +234,11 @@ program, disk load, 3 each); no session failed. Tables: `reports/network_eval.md
   agent showed that the first evaluations of a backup often look suspicious. With the 10 s
   persistence used for scans, 6 of 12 backups raised an alarm (the offline table, 2 of 12, skipped
   the start of each fault). Requiring the diagnosis to agree for one minute, the upload rule's own
-  window: 0 of 12 backups, 12 of 12 hidden uploads, median 125 s. Persistence 4 / 8 evaluations: 4 /
-  2 backups. Measured on the training sessions with the final model, so optimistic.
+  window: 0 of 12 backups (one backup did slow the VM and was reported as a slowdown, diagnosed
+  `normal_heavy`), every hidden upload caught (11 network incidents, median 115 s; one reported as the
+  slowdown it also caused); scans 12/12 after 15 s; no incident in calm or heavy-work sessions.
+  Persistence 4 / 8 evaluations: 4 / 2 backups. Measured on the training sessions with the final
+  model, so optimistic.
 * **Which program.** Windows' per-process "other I/O" is not a measure of network traffic: a hidden
   upload of 2.5 MB/s showed 0.8 KB/s, a loopback test counted 1 MB of one 30 MB send (all of it in
   1 MB pieces), and a svchost showed 60-144% of the PC's whole upload (device I/O). Scans are named

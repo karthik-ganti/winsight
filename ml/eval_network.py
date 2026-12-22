@@ -300,8 +300,9 @@ def write_report(res: dict, path: Path) -> None:
     L += ["", "This table understates false alarms on legitimate uploads: replaying the lab recordings through the "
           "live agent (every 5 s, all windows) with a 10 s persistence alarmed on 6 of 12 backups, because the "
           "start of an upload looks suspicious to the model. The agent therefore requires the diagnosis to agree "
-          "for one minute (agent/live.py UPLOAD_CONFIRM): 0 of 12 backups, 12 of 12 hidden uploads, median "
-          "125 s after the upload started (docs/DESIGN.md).", ""]
+          "for one minute (agent/live.py UPLOAD_CONFIRM). Replay of the deployed agent: 0 of 12 backups, every "
+          "hidden upload caught (11 network incidents, median 115 s after the upload started; 1 reported as the "
+          "slowdown it also caused) (docs/DESIGN.md).", ""]
     L += ["## 4. A machine the model has never seen", ""]
     for m, x in res["transfer"].items():
         if "skipped" in x:
