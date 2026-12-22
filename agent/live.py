@@ -530,7 +530,7 @@ def proc_text(top: dict, group: dict | None = None) -> str:
     label = friendly if friendly.lower().removesuffix(".exe") == name.lower().removesuffix(".exe") \
         else f"{friendly} ({name})"
     if top.get("tree") and top.get("children"):
-        return f"{label} and its {top['children']} worker processes"
+        return f"{label}, with its {top['children']} worker processes,"
     if group and group.get("count", 1) > 1:
         return f"{label} ({group['count']} processes)"
     return label

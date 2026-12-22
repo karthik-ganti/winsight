@@ -6,7 +6,7 @@ import pandas as pd
 import psutil
 
 from agent import programs
-from agent.live import Engine, LiveBuffer, admin_recommendations, evidence_for, summary_text
+from agent.live import Engine, LiveBuffer, admin_recommendations, evidence_for, proc_text, summary_text
 from agent.service import pick_programs
 
 
@@ -65,6 +65,7 @@ def test_worker_pool_is_named_by_the_program_that_started_it():
     assert top["pid"] == me.pid and top["tree"] is True and top["children"] == 16
     assert top["can_act"] is True and top["cpu_pct"] == 64.0
     assert ev["process_group"]["count"] == 16 and ev["process_group"]["display_name"]
+    assert proc_text(top).endswith(f"({top['name']}), with its 16 worker processes,")
     # a memory leak is still the single process that grows
     leak = evidence_for("memory_leak", {"processes": pd.DataFrame(rows), "proc_events": pd.DataFrame()}, [])
     assert "tree" not in leak["top_process"]
