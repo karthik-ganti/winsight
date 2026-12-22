@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import Settings
-from .models import AlertLog, Device, Incident, PushSubscription, User
+from .models import AlertLog, Device, FcmToken, Incident, PushSubscription, User
 from .push import send_push
 
 log = logging.getLogger("winsight.notify")
@@ -30,6 +30,32 @@ CAUSE_TEXT = {
 }
 
 
+HEADS = {"predicted": "Slowdown predicted", "slowdown": "Slowdown detected",
+         "exhaustion": "Memory exhaustion", "failure": "Failure detected",
+         "suspicious": "Suspicious activity", "network": "Unusual network activity"}
+# Short cause names for phone notifications (same wording as the dashboard)
+CAUSE_LABEL = {
+    "cpu_runaway": "Runaway CPU process", "memory_leak": "Memory leak / exhaustion",
+    "disk_bottleneck": "Disk bottleneck", "resource_leak": "Handle / thread leak",
+    "app_crash": "Application crashes", "normal_heavy": "Legitimate heavy workload",
+    "suspicious": "Suspicious activity", "suspicious_upload": "Suspicious upload",
+    "network_scan": "Network scan", "network_flood": "Packet flood",
+}
+
+
+def app_headline(device: Device, inc: Incident) -> tuple[str, str]:
+    """Title and body for the Android app: no process names or evidence (see server/fcm.py)."""
+    title = f"{HEADS.get(inc.kind, 'Incident')} on {device.name}"
+    cause = CAUSE_LABEL.get(inc.cause or "")
+    if cause is None:
+        body = "Tap to see where the load came from"
+    else:
+        body = f"Likely cause: {cause}" + (" (uncertain)" if inc.uncertain else "")
+        if inc.confidence is not None and not inc.uncertain:
+            body += f" · {inc.confidence:.0%} confident"
+    return title, body
+
+
 def format_alert(device: Device, inc: Incident, settings: Settings) -> tuple[str, str]:
     cause = CAUSE_TEXT.get(inc.cause or "", inc.cause or "unknown cause")
     source = ((inc.evidence or {}).get("attribution") or {}).get("text")
@@ -37,9 +63,7 @@ def format_alert(device: Device, inc: Incident, settings: Settings) -> tuple[str
         cause = f"{source[0].lower()}{source[1:]} (not a known fault pattern)"
     elif inc.uncertain:
         cause = f"uncertain - possibly {cause}"
-    head = {"predicted": "Slowdown predicted", "slowdown": "Slowdown detected",
-            "exhaustion": "Memory exhaustion", "failure": "Failure detected",
-            "suspicious": "Suspicious activity", "network": "Unusual network activity"}.get(inc.kind, "Incident")
+    head = HEADS.get(inc.kind, "Incident")
     lines = [f"WinSight: {head} on {device.name}", f"Likely cause: {cause}"]
     if inc.confidence is not None:
         lines.append(f"Confidence: {inc.confidence:.0%}")
@@ -118,6 +142,24 @@ def maybe_alert(db: Session, settings: Settings, device: Device, inc: Incident,
                         detail=f"{delivered}/{len(subs)} delivered"))
         if delivered:
             used.append("push")
+    fcm = senders.get("fcm")
+    tokens = db.scalars(select(FcmToken).where(FcmToken.user_id == user.id)).all() if fcm else []
+    if tokens:
+        # Headline only: FCM is not end-to-end encrypted (see server/fcm.py).
+        title, body = app_headline(device, inc)
+        data = {"incident_id": inc.id, "device_id": device.id, "kind": inc.kind}
+        delivered = 0
+        for t in tokens:
+            ok, detail, gone = fcm(t.token, title, body, data)
+            delivered += ok
+            if gone:
+                db.delete(t)
+            elif not ok:
+                log.warning("app push failed: %s", detail)
+        db.add(AlertLog(device_id=device.id, incident_id=inc.id, channel="app", ok=delivered > 0,
+                        detail=f"{delivered}/{len(tokens)} delivered"))
+        if delivered:
+            used.append("app")
     inc.alerted = bool(used)
     db.commit()
     return used

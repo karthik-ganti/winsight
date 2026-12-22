@@ -10,6 +10,7 @@ class RegisterIn(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=8, max_length=128)
     name: str = Field(default="", max_length=100)
+    remember: bool = False  # longer session (the Android app)
 
     @field_validator("email")
     @classmethod
@@ -23,6 +24,7 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     email: str
     password: str
+    remember: bool = False  # longer session (the Android app)
 
 
 class TokenOut(BaseModel):
@@ -47,6 +49,10 @@ class PushSubscriptionIn(BaseModel):
 
 class PushUnsubscribeIn(BaseModel):
     endpoint: str = Field(max_length=1000)
+
+
+class FcmTokenIn(BaseModel):
+    token: str = Field(min_length=20, max_length=4096, pattern=r"^[A-Za-z0-9_:\-]+$")
 
 
 class EnrollCodeIn(BaseModel):

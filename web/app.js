@@ -476,7 +476,17 @@ async function viewSettings() {
           Browser notifications on this device</label>
         <button class="primary">Save</button>
       </form>
-    </div>`;
+    </div>
+    ${cfg.app_download ? `<div class="card"><h2>Android app</h2>
+      <p class="small">Instant phone notifications, the same incidents and explanations, and remote actions.
+        Sign in with this account and server address: <code>${esc(location.origin)}</code></p>
+      <ol class="steps small">
+        <li><a class="btn primary" href="${esc(cfg.app_download)}" download>Download WinSight.apk</a></li>
+        <li>Open the file. If Android asks, allow your browser to <b>install unknown apps</b>
+          (the app is not on the Play Store), then tap <b>Install</b>.</li>
+      </ol>
+      ${isAndroid() ? "" : '<p class="small muted">Open this page on your Android phone to download it there.</p>'}
+    </div>` : ""}`;
   const pushBox = $("#push");
   pushBox.checked = !!(await pushSubscription());
   pushBox.addEventListener("change", async (e) => {
@@ -569,5 +579,28 @@ async function notifyNew(open) {
   }
 }
 
+// ------------------------------------------------------------ android app --
+// On an Android phone, offer the WinSight app (instant alerts) once the server hosts it.
+// Dismissing hides the banner for 30 days; Settings keeps a permanent link.
+const isAndroid = () => /Android/i.test(navigator.userAgent);
+async function appBanner() {
+  const until = +localStorage.getItem("appBannerHiddenUntil") || 0;
+  if (!isAndroid() || Date.now() < until) return;
+  const cfg = await api("/api/config").catch(() => ({}));
+  if (!cfg.app_download) return;
+  $("#appget").href = cfg.app_download;
+  $("#appbanner").hidden = false;
+  const hide = () => {
+    $("#appbanner").hidden = true;
+    localStorage.setItem("appBannerHiddenUntil", String(Date.now() + 30 * 86400000));
+  };
+  $("#appclose").addEventListener("click", hide);
+  $("#appget").addEventListener("click", () => {
+    toast("When the download finishes, open WinSight.apk and allow your browser to install apps.");
+    setTimeout(hide, 4000);
+  });
+}
+
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+appBanner();
 route();

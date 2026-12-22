@@ -19,8 +19,12 @@ def register(body: RegisterIn, request: Request, db: Session = Depends(get_db)):
     user = User(email=body.email, name=body.name, password_hash=hash_password(body.password))
     db.add(user)
     db.commit()
+    return TokenOut(access_token=_token(request, user, body.remember))
+
+
+def _token(request: Request, user: User, remember: bool) -> str:
     s = request.app.state.settings
-    return TokenOut(access_token=make_token(user.id, s.secret_key, s.token_hours))
+    return make_token(user.id, s.secret_key, s.remember_days * 24 if remember else s.token_hours)
 
 
 @router.post("/auth/login", response_model=TokenOut)
@@ -34,8 +38,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
         throttle.fail(key)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong email or password")
     throttle.reset(key)
-    s = request.app.state.settings
-    return TokenOut(access_token=make_token(user.id, s.secret_key, s.token_hours))
+    return TokenOut(access_token=_token(request, user, body.remember))
 
 
 @router.get("/me")
@@ -57,4 +60,5 @@ def update_alerts(body: AlertSettingsIn, user: User = Depends(current_user), db:
 def public_config(request: Request):
     s = request.app.state.settings
     return {"telegram": bool(s.telegram_bot_token), "email": bool(s.smtp_host), "push": True,
-            "agent_download": s.agent_download}
+            "app_push": request.app.state.fcm_sender is not None,
+            "agent_download": s.agent_download, "app_download": s.app_download}

@@ -36,11 +36,21 @@ python -m agent            # now also sends heartbeats / incidents and accepts c
 | `TELEGRAM_BOT_TOKEN` | — | enables Telegram alerts (users enter their chat id in Settings) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | — | enables e-mail alerts |
 | `WINSIGHT_VAPID_SUBJECT` | `mailto:admin@example.com` | contact sent to push services with Web Push alerts (set your own) |
+| `WINSIGHT_REMEMBER_DAYS` | `30` | login lifetime when the client asks to stay signed in (the Android app) |
+| `WINSIGHT_FCM_KEY` | `<data_dir>/fcm_service_account.json` | Firebase service-account key for Android app alerts; without it app push is off |
 
 Web Push needs no account: the server creates its VAPID key pair on first start
 (`<data_dir>/vapid_private.pem`). Users enable it per device under **Settings → Browser
 notifications**; alerts then arrive even when the dashboard is closed (HTTPS required, and on
 iPhone the PWA must be added to the home screen first).
+
+**Android app alerts** use Firebase Cloud Messaging (HTTP v1). Put the service-account key
+(Firebase console → Project settings → Service accounts → *Generate new private key*) at
+`WINSIGHT_FCM_KEY`, readable only by the server user, and restart. Unlike Web Push, FCM is not
+end-to-end encrypted, so app notifications carry only the headline (what happened, on which PC,
+likely cause); the app loads details from this server. The APK is served at `/download/app`
+when `<data_dir>/downloads/WinSight.apk` exists, and Android phones visiting the dashboard
+see a *Get the app* banner.
 
 ## Security model
 

@@ -168,6 +168,7 @@ the response to its heartbeat.
 | FR-S5 | Send Telegram and/or e-mail alerts for new incidents, with a cooldown per device and cause. |
 | FR-S6 | Accept remote action requests only with explicit confirmation, rate-limit them (5/min/device), sign them with Ed25519, deliver them on the next heartbeat, and expire them after 5 minutes. |
 | FR-S7 | Let users acknowledge incidents and view command history and results. |
+| FR-S8 | Send Android app alerts through Firebase Cloud Messaging with only the headline (kind, PC, likely cause), drop phone tokens Google reports as gone, offer 30-day sessions to clients that ask to stay signed in, and serve the app at `/download/app`. |
 
 ### 3.5 PWA dashboard
 | ID | Requirement |
@@ -180,6 +181,17 @@ the response to its heartbeat.
 | FR-W6 | Device page lists processes paused by WinSight with Resume and End buttons. |
 | FR-W8 | Show upload/download and the programs talking to the network (traffic, addresses per minute, unanswered attempts), and for network incidents the detector reasons and the programs involved. |
 | FR-W7 | Show the site of browser tab processes (when the extension is linked) and offer "Close tab" and "Discard tab" for one tab of that process. |
+| FR-W9 | On Android phones, offer the Android app in a dismissible banner (hidden for 30 days after dismissing) and under Settings, when the server hosts it. |
+
+### 3.6 Android app
+
+| ID | Requirement |
+|---|---|
+| FR-P1 | Sign in to the user's WinSight server over HTTPS and stay signed in for 30 days, with the session token in Android's encrypted storage. |
+| FR-P2 | Show devices (live metrics, one-hour chart, busiest processes, network, paused programs) and incidents (cause, confidence, uncertainty, why we warned, SHAP factors, evidence, network details, recommendations), refreshing while on screen. |
+| FR-P3 | Send remote actions (including tab actions) only after the user confirms, with the same choices as the web dashboard. |
+| FR-P4 | Receive incident alerts while the app is closed; tapping an alert opens that incident, with its details loaded from the WinSight server. |
+| FR-P5 | Create enrollment codes for new PCs and change the Telegram and e-mail alert settings. |
 
 ---
 

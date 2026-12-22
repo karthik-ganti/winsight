@@ -84,8 +84,9 @@ def upsert_incident(body: IncidentIn, request: Request, device: Device = Depends
     channels = []
     if body.status == "open" and body.kind in ALERT_KINDS:
         device = db.get(Device, device.id)
-        channels = maybe_alert(db, request.app.state.settings, device, inc,
-                               getattr(request.app.state, "alert_senders", None))
+        senders = {"fcm": request.app.state.fcm_sender,
+                   **(getattr(request.app.state, "alert_senders", None) or {})}
+        channels = maybe_alert(db, request.app.state.settings, device, inc, senders)
     return {"id": inc.id, "alerted": channels}
 
 

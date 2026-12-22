@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from protocol import load_private_key, new_private_key, private_key_pem
 
 from .config import Settings
+from .fcm import load_sender
 from .models import make_session_factory
 from .push import load_or_create_vapid
 from .routes import agent_api, devices, push, users
@@ -35,6 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.signing_key = load_signing_key(settings)
     app.state.login_throttle = LoginThrottle()
     app.state.vapid_public_key = load_or_create_vapid(settings.vapid_key_path)
+    app.state.fcm_sender = load_sender(settings.fcm_key_path)
 
     app.include_router(users.router)
     app.include_router(devices.router)
@@ -53,6 +55,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No agent installer on this server")
         return FileResponse(path, filename="WinSight-Agent-Setup.exe",
                             media_type="application/vnd.microsoft.portable-executable")
+
+    @app.api_route("/download/app", methods=["GET", "HEAD"], include_in_schema=False)
+    def download_app():
+        """The Android app (public, like the agent installer: it holds no secrets)."""
+        path = settings.app_apk_path
+        if not path.is_file():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No Android app on this server")
+        return FileResponse(path, filename="WinSight.apk",
+                            media_type="application/vnd.android.package-archive")
 
     if WEB_DIR.exists():
         app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")

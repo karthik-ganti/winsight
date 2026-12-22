@@ -21,6 +21,12 @@
       <button id="logout" class="link">Log out</button>
     </nav>
   </header>
+  <div id="appbanner" class="appbanner" hidden role="region" aria-label="Android app">
+    <img src="/static/icon.svg" alt="" width="34" height="34">
+    <div><b>WinSight for Android</b><span class="small muted">Instant alerts and remote actions in an app</span></div>
+    <a class="btn primary" id="appget" href="/download/app" download>Get the app</a>
+    <button class="link" id="appclose" aria-label="Dismiss">✕</button>
+  </div>
   <main id="view" aria-live="polite"></main>
   <div id="modal" class="modal" hidden></div>
   <div id="toast" class="toast" hidden></div>

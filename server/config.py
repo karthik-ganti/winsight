@@ -15,6 +15,8 @@ class Settings:
     database_url: str = field(default_factory=lambda: _env("WINSIGHT_DATABASE_URL", ""))
     secret_key: str = field(default_factory=lambda: _env("WINSIGHT_SECRET_KEY", ""))
     token_hours: int = field(default_factory=lambda: int(_env("WINSIGHT_TOKEN_HOURS", "12")))
+    # "Keep me signed in" (the Android app): longer sessions, token kept in encrypted storage
+    remember_days: int = field(default_factory=lambda: int(_env("WINSIGHT_REMEMBER_DAYS", "30")))
     public_url: str = field(default_factory=lambda: _env("WINSIGHT_PUBLIC_URL", "http://localhost:8000"))
     # "0" = only the first account may register (use when the server is public)
     open_registration: bool = field(default_factory=lambda: _env("WINSIGHT_OPEN_REGISTRATION", "1") != "0")
@@ -55,6 +57,20 @@ class Settings:
     @property
     def agent_installer_path(self) -> Path:
         return self.data_dir / "downloads" / "WinSight-Agent-Setup.exe"
+
+    @property
+    def fcm_key_path(self) -> Path:
+        """Firebase service-account key (secret; app push is off when the file is missing)."""
+        return Path(_env("WINSIGHT_FCM_KEY", str(self.data_dir / "fcm_service_account.json")))
+
+    @property
+    def app_apk_path(self) -> Path:
+        return self.data_dir / "downloads" / "WinSight.apk"
+
+    @property
+    def app_download(self) -> str | None:
+        """Where the "Get the Android app" links point, or None to hide them."""
+        return "/download/app" if self.app_apk_path.is_file() else None
 
     @property
     def agent_download(self) -> str | None:

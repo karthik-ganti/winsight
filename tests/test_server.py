@@ -313,3 +313,108 @@ def test_network_incident_and_heartbeat_counts(env):
     r = agent_post(client, dev, "/api/agent/incidents", inc)
     assert r.status_code == 200 and r.json()["alerted"] == ["telegram"]
     assert "Unusual network activity" in sent[-1][2]
+
+
+# ------------------------------------------------------------ Android app --
+FCM_TOKEN = "fGx1-phone_token:APA91b" + "x" * 100
+
+
+def test_app_push_register_deliver_and_forget(env):
+    client, sent = env
+    auth = register(client)
+    assert client.post("/api/push/fcm/register", json={"token": FCM_TOKEN}).status_code == 401
+    assert client.post("/api/push/fcm/register", json={"token": "bad token!"}, headers=auth).status_code == 422
+    assert client.post("/api/push/fcm/register", json={"token": FCM_TOKEN}, headers=auth).status_code == 201
+    assert client.post("/api/push/fcm/register", json={"token": FCM_TOKEN}, headers=auth).status_code == 201
+
+    pushed = []
+    client.app.state.fcm_sender = lambda tok, title, body, data: pushed.append((tok, title, body, data)) or (True, "sent", False)
+    dev = enroll(client, auth)
+    inc = {"agent_incident_id": "a1", "kind": "slowdown", "started_at": time.time(), "cause": "cpu_runaway",
+           "confidence": 0.93, "summary": "chrome.exe uses 95% CPU",
+           "evidence": {"top_process": {"name": "secret-tool.exe", "pid": 9}}}
+    r = agent_post(client, dev, "/api/agent/incidents", inc)
+    assert r.json()["alerted"] == ["app"]
+    tok, title, body, data = pushed[0]
+    assert tok == FCM_TOKEN and title == "Slowdown detected on Laptop"
+    assert body == "Likely cause: Runaway CPU process · 93% confident"
+    assert data["incident_id"] == r.json()["id"]
+    assert "secret-tool" not in title + body and "chrome" not in title + body  # headline only
+
+    # A token Google reports as unregistered is removed.
+    client.app.state.settings.alert_cooldown_s = 0
+    client.app.state.fcm_sender = lambda *a: (False, "404: UNREGISTERED", True)
+    assert agent_post(client, dev, "/api/agent/incidents", {**inc, "agent_incident_id": "a2"}).json()["alerted"] == []
+    client.app.state.fcm_sender = lambda *a: pushed.append(a) or (True, "sent", False)
+    agent_post(client, dev, "/api/agent/incidents", {**inc, "agent_incident_id": "a3"})
+    assert len(pushed) == 1
+    assert client.post("/api/push/fcm/unregister", json={"token": FCM_TOKEN}, headers=auth).status_code == 200
+
+
+def test_fcm_sender_signs_and_posts(tmp_path, monkeypatch):
+    """Real service-account flow (RS256 JWT -> OAuth token -> FCM v1) with HTTP intercepted."""
+    import jwt as pyjwt
+    import requests
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from server.fcm import FcmSender, load_sender
+    assert load_sender(tmp_path / "missing.json") is None
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                            serialization.NoEncryption()).decode()
+    path = tmp_path / "sa.json"
+    path.write_text(json.dumps({"project_id": "winsight-test", "client_email": "push@winsight-test.iam",
+                                "private_key": pem, "token_uri": "https://oauth2.googleapis.com/token"}))
+    calls = []
+
+    def fake_post(url, data=None, json=None, headers=None, timeout=None):
+        calls.append((url, data, json, headers))
+        r = requests.Response()
+        if "oauth2" in url:
+            claims = pyjwt.decode(data["assertion"], key.public_key(), algorithms=["RS256"],
+                                  audience="https://oauth2.googleapis.com/token")
+            assert claims["iss"] == "push@winsight-test.iam" and "firebase.messaging" in claims["scope"]
+            r.status_code, r._content = 200, b'{"access_token": "ya29.abc", "expires_in": 3600}'
+        elif json["message"]["token"] == "gone-token":
+            r.status_code, r._content = 404, b'{"error": {"status": "NOT_FOUND", "details": [{"errorCode": "UNREGISTERED"}]}}'
+        else:
+            r.status_code, r._content = 200, b'{"name": "projects/winsight-test/messages/1"}'
+        return r
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    sender = load_sender(path)
+    assert isinstance(sender, FcmSender)
+    ok, _, gone = sender("live-token", "T", "B", {"incident_id": "i1"})
+    assert ok and not gone
+    url, _, msg, headers = calls[-1]
+    assert url.endswith("/projects/winsight-test/messages:send") and headers["Authorization"] == "Bearer ya29.abc"
+    assert msg["message"]["android"]["notification"]["tag"] == "i1"
+    ok, _, gone = sender("gone-token", "T", "B", {"incident_id": "i2"})
+    assert not ok and gone
+    assert sum("oauth2" in c[0] for c in calls) == 1  # access token is cached
+
+
+def test_remember_me_gives_a_longer_session(env):
+    import jwt as pyjwt
+    client, _ = env
+    register(client)
+    body = {"email": "karthik@example.com", "password": "correct-horse"}
+    short = client.post("/api/auth/login", json=body).json()["access_token"]
+    long = client.post("/api/auth/login", json={**body, "remember": True}).json()["access_token"]
+    life = lambda t: (lambda c: c["exp"] - c["iat"])(pyjwt.decode(t, options={"verify_signature": False}))
+    assert life(short) == 12 * 3600 and life(long) == 30 * 86400
+
+
+def test_app_download_hidden_then_served(tmp_path):
+    settings = Settings(data_dir=tmp_path)
+    client = TestClient(create_app(settings))
+    cfg = client.get("/api/config").json()
+    assert cfg["app_download"] is None and cfg["app_push"] is False
+    assert client.get("/download/app").status_code == 404
+    settings.app_apk_path.parent.mkdir(parents=True)
+    settings.app_apk_path.write_bytes(b"PK-apk")
+    assert client.get("/api/config").json()["app_download"] == "/download/app"
+    r = client.get("/download/app")
+    assert r.status_code == 200 and r.content == b"PK-apk"
+    assert r.headers["content-type"] == "application/vnd.android.package-archive"

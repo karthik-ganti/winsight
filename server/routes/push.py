@@ -3,8 +3,8 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from ..models import PushSubscription, User
-from ..schemas import PushSubscriptionIn, PushUnsubscribeIn
+from ..models import FcmToken, PushSubscription, User
+from ..schemas import FcmTokenIn, PushSubscriptionIn, PushUnsubscribeIn
 from ..security import current_user, get_db
 
 router = APIRouter(prefix="/api/push", tags=["push"])
@@ -30,5 +30,24 @@ def subscribe(body: PushSubscriptionIn, user: User = Depends(current_user), db: 
 def unsubscribe(body: PushUnsubscribeIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     db.execute(delete(PushSubscription).where(PushSubscription.endpoint == body.endpoint,
                                               PushSubscription.user_id == user.id))
+    db.commit()
+    return {"ok": True}
+
+
+# Android app (Firebase Cloud Messaging). A token moves to whoever signs in on that phone.
+@router.post("/fcm/register", status_code=201)
+def fcm_register(body: FcmTokenIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    row = db.scalars(select(FcmToken).where(FcmToken.token == body.token)).first()
+    if row is None:
+        row = FcmToken(token=body.token)
+        db.add(row)
+    row.user_id = user.id
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/fcm/unregister")
+def fcm_unregister(body: FcmTokenIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    db.execute(delete(FcmToken).where(FcmToken.token == body.token, FcmToken.user_id == user.id))
     db.commit()
     return {"ok": True}

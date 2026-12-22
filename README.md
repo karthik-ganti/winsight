@@ -5,7 +5,7 @@ Final-year B.Tech project, Aditya College of Engineering & Technology (CSE, Batc
 WinSight watches a Windows PC through multi-signal telemetry (system counters, per-process
 activity, Windows event logs), predicts slowdowns and resource exhaustion before the user feels
 them, explains the likely root cause with SHAP, and reports to a cloud dashboard (PWA) from which
-the owner can get alerts and take safe remote actions.
+the owner can get alerts and take safe remote actions, in the browser or the Android app.
 
 See [docs/DESIGN.md](docs/DESIGN.md) for the design, label definitions and experiment plan, and
 [server/README.md](server/README.md) for the cloud server.
@@ -19,6 +19,7 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the design, label definitions and exper
 | `ml/` | Dataset builder, classical baselines (+SHAP, conformal), temporal deep models (LSTM/TCN) |
 | `server/` | FastAPI cloud API: accounts, device enrollment, incidents, alerts, signed remote commands |
 | `web/` | Progressive Web App dashboard served by the server |
+| `mobile/` | Native Android app (Flutter): devices, explained incidents, remote actions, instant push alerts ([mobile/README.md](mobile/README.md)) |
 | `browser_extension/` | Optional Chrome / Edge extension that names the tab behind a busy browser process |
 | `protocol/` | Request signing (HMAC) and command signing (Ed25519) shared by agent and server |
 | `docs/` | Design document |

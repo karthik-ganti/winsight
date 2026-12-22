@@ -116,6 +116,15 @@ class PushSubscription(Base):
     created_at: Mapped[float] = mapped_column(Float, default=time.time)
 
 
+class FcmToken(Base):
+    """Firebase Cloud Messaging token of one installed WinSight Android app."""
+    __tablename__ = "fcm_tokens"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token: Mapped[str] = mapped_column(String(4096), unique=True)
+    created_at: Mapped[float] = mapped_column(Float, default=time.time)
+
+
 class AlertLog(Base):
     __tablename__ = "alert_log"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
