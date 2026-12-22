@@ -703,7 +703,9 @@ def pool_root(family: pd.DataFrame, metric: str) -> dict | None:
         import psutil
         p = psutil.Process(ppid)
         name = p.name()
-        if name.lower() != str(family.name.iloc[0]).lower():
+        def base(n):  # performance counters name processes without ".exe"
+            return str(n).lower().removesuffix(".exe")
+        if base(name) != base(family.name.iloc[0]):
             return None
         try:
             exe = p.exe()

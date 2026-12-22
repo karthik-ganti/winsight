@@ -29,7 +29,7 @@ from .collectors import (EventLogCollector, NetworkCollector, ProcessCollector, 
                          SystemCollector)
 from .storage import Storage
 
-AGENT_VERSION = "0.8.1"  # 0.2: resume probe; 0.3: live engine + cloud; 0.4: browser roles; 0.5: installer; 0.6: offline dashboard + outbox; 0.7: browser extension (tab names); 0.7.1: one math thread (-1 GB commit); 0.8: network watch; 0.8.1: plain program names, admin-rights notes, kept diagnosis
+AGENT_VERSION = "0.8.2"  # 0.2: resume probe; 0.3: live engine + cloud; 0.4: browser roles; 0.5: installer; 0.6: offline dashboard + outbox; 0.7: browser extension (tab names); 0.7.1: one math thread (-1 GB commit); 0.8: network watch; 0.8.1: plain program names, admin-rights notes, kept diagnosis; 0.8.2: worker-pool parent found
 log = logging.getLogger("agent")
 
 

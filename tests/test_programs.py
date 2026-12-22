@@ -54,7 +54,8 @@ def test_worker_pool_is_named_by_the_program_that_started_it():
     me = psutil.Process()
     rows = []
     for t in range(0, 60, 5):
-        rows += [{"ts": float(t), "pid": 5000 + i, "ppid": me.pid, "name": me.name(), "create_time": 1.0,
+        rows += [{"ts": float(t), "pid": 5000 + i, "ppid": me.pid, "name": me.name().removesuffix(".exe"),
+                  "create_time": 1.0,  # performance counters drop ".exe"
                   "cpu_pct": 4.0, "private_mb": 20.0, "num_handles": 100, "read_bps": 0.0, "write_bps": 0.0}
                  for i in range(16)]
         rows.append({"ts": float(t), "pid": 5332, "ppid": 900, "name": "svchost.exe", "create_time": 1.0,

@@ -1,16 +1,16 @@
 # Windows version resource for WinSightAgent.exe and winsight.exe (keep in step with AGENT_VERSION)
 VSVersionInfo(
-  ffi=FixedFileInfo(filevers=(0, 8, 1, 0), prodvers=(0, 8, 1, 0), mask=0x3f, flags=0x0,
+  ffi=FixedFileInfo(filevers=(0, 8, 2, 0), prodvers=(0, 8, 2, 0), mask=0x3f, flags=0x0,
                     OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
   kids=[
     StringFileInfo([StringTable('040904B0', [
       StringStruct('CompanyName', 'WinSight'),
       StringStruct('FileDescription', 'WinSight performance monitoring agent'),
-      StringStruct('FileVersion', '0.8.1'),
+      StringStruct('FileVersion', '0.8.2'),
       StringStruct('InternalName', 'WinSight'),
       StringStruct('LegalCopyright', 'WinSight project'),
       StringStruct('ProductName', 'WinSight'),
-      StringStruct('ProductVersion', '0.8.1')])]),
+      StringStruct('ProductVersion', '0.8.2')])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]
 )
