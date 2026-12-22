@@ -163,11 +163,13 @@ final device2 = {
     ...(device['status'] as Map<String, dynamic>),
     'programs': [
       {
-        'pid': 7100, 'name': 'python.exe', 'display_name': 'Python program', 'category': 'app', 'can_act': true,
+        'pid': 7100, 'name': 'python.exe', 'display_name': 'Python', 'about': 'A Python script', 'category': 'app',
+        'can_act': true,
         'count': 17, 'total_cpu_pct': 92.0, 'total_private_mb': 640.0, 'create_time': now - 300,
       },
       {
-        'pid': 4410, 'name': 'chrome.exe', 'display_name': 'Google Chrome', 'category': 'browser', 'can_act': true,
+        'pid': 4410, 'name': 'chrome.exe', 'display_name': 'Google Chrome', 'about': 'Web browser',
+        'category': 'browser', 'can_act': true,
         'count': 21, 'total_cpu_pct': 5.0, 'total_private_mb': 1736.0, 'publisher': 'Google LLC',
       },
       {
@@ -196,6 +198,21 @@ final wmiIncident = {
   },
 };
 
+// Agent 0.8.4: a worker pool (python.exe that started 42 python.exe workers).
+final poolIncident = {
+  ...cpuIncident,
+  'id': 'i5',
+  'commands': [],
+  'recommendations': ['Python, with its 42 worker processes, is using most of the CPU.'],
+  'evidence': {
+    'top_process': {
+      'pid': 16800, 'name': 'python.exe', 'display_name': 'Python', 'about': 'A Python script', 'category': 'app',
+      'can_act': true, 'tree': true, 'children': 42, 'cpu_pct': 100.0, 'create_time': now - 400,
+    },
+    'process_group': {'name': 'python', 'count': 43},
+  },
+};
+
 final posted = <String, Map<String, dynamic>>{};
 
 http.Client fakeServer({int status = 200}) => MockClient((req) async {
@@ -211,6 +228,8 @@ http.Client fakeServer({int status = 200}) => MockClient((req) async {
     '/api/devices/d2' => device2,
     '/api/devices/d2/snapshots' || '/api/devices/d2/commands' => [],
     '/api/incidents/i4' => wmiIncident,
+    '/api/incidents/i5' => poolIncident,
+    '/api/app/latest' => {'version': '9.9.9', 'build': 999, 'url': '/download/app'},
     '/api/devices/d1/snapshots' => [
       for (var k = 0; k < 30; k++) {'ts': now - (29 - k) * 120, 'cpu_pct': 20 + k * 2.5, 'mem_pct': 60, 'risk': k / 30},
     ],
@@ -249,10 +268,14 @@ void main() {
   testWidgets('devices tab lists the PC and its open incidents', (tester) async {
     await show(tester, DevicesTab(onAddDevice: () {}));
     expect(find.text('Open incidents'), findsOneWidget);
+    await scrollTo(tester, find.text('Laptop'));
     expect(find.text('Laptop'), findsOneWidget);
     expect(find.text('97%'), findsOneWidget);
     expect(find.text('Runaway CPU process'), findsNothing); // subtitle includes more text
     expect(find.textContaining('Runaway CPU process'), findsWidgets);
+    expect(find.text('Update available'), findsOneWidget); // the server has a newer build
+    expect(find.text('WinSight 9.9.9 is available. You have $appVersion.'), findsOneWidget);
+    expect(find.text('Download update'), findsOneWidget);
     await tester.pumpWidget(const SizedBox()); // stop the refresh timer
   });
 
@@ -293,10 +316,11 @@ void main() {
   testWidgets('busiest programs show plain names and lock programs WinSight cannot change', (tester) async {
     await show(tester, const DeviceScreen('d2'), width: 640);
     expect(find.text('Busiest programs'), findsOneWidget);
-    expect(find.text('Python program'), findsOneWidget);
+    expect(find.text('Python'), findsOneWidget);
     expect(find.text('Google Chrome'), findsOneWidget);
     expect(find.text('Windows service: Windows Management Instrumentation'), findsOneWidget);
-    expect(find.textContaining('python.exe · 17 processes · CPU 92%'), findsOneWidget);
+    expect(find.textContaining('A Python script\npython.exe · 17 processes · CPU 92%'), findsOneWidget);
+    expect(find.textContaining('Web browser\nchrome.exe · 21 processes'), findsOneWidget);
     expect(find.textContaining('1.7 GB'), findsOneWidget);
     expect(find.text('Windows'), findsOneWidget); // lock badge
     expect(find.text('Act'), findsNWidgets(2)); // not on the Windows service
@@ -309,8 +333,31 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Act').first);
     await tester.pumpAndSettle();
-    expect(find.text('Action on Python program'), findsOneWidget);
+    expect(find.text('Action on Python'), findsOneWidget);
     expect(find.textContaining('Busiest of its 17 processes: python.exe, PID 7100'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an action on a worker pool always covers all its workers', (tester) async {
+    await show(tester, const IncidentScreen('i5'), width: 640);
+    await scrollTo(tester, find.textContaining('Take action on'));
+    await tester.ensureVisible(find.textContaining('Take action on'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Take action on'));
+    await tester.pumpAndSettle();
+    expect(find.text('Applies to Python and all 42 of its worker processes, so the whole program stops using the CPU.'),
+        findsOneWidget);
+    expect(find.textContaining('Also apply'), findsNothing); // nothing to forget to tick
+    expect(find.textContaining('the process that started the others'), findsOneWidget);
+    await tester.tap(find.text('I understand this changes a running program on my PC.'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Send'));
+    await tester.pumpAndSettle();
+    final body = posted['/api/devices/d1/commands']!;
+    expect(body['action'], 'suspend');
+    expect(body['pid'], 16800);
+    expect(body['tree'], true);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

@@ -90,22 +90,36 @@ class ProcessActions:
         root = psutil.Process(int(target["pid"]))
         root_name = root.name()  # read before acting: a terminated process has no name
         kids = []
-        if target.get("tree"):
-            for c in root.children(recursive=True):
-                try:
-                    if c.name().lower() not in PROTECTED and c.pid not in self.protected_pids:
-                        kids.append(c)
-                except psutil.NoSuchProcess:
-                    pass
+        tree = bool(target.get("tree"))
+        for c in root.children(recursive=True):
+            try:
+                cname = c.name().lower()
+                # workers of the same program (python.exe started by python.exe) always go with it:
+                # pausing only the parent of a worker pool leaves the load running and the program stuck
+                same = _base(cname) == _base(root_name)
+                if (tree or same) and cname not in PROTECTED and c.pid not in self.protected_pids:
+                    kids.append(c)
+            except psutil.NoSuchProcess:
+                pass
+        if action in ("resume", "terminate"):  # everything WinSight paused together with this program
+            have = {c.pid for c in kids}
+            for rec in self.suspended.values():
+                if rec.get("root") == root.pid and rec.get("pid") not in have:
+                    try:
+                        c = psutil.Process(rec["pid"])
+                        if abs(c.create_time() - rec["create_time"]) <= 2:
+                            kids.append(c)
+                    except (psutil.Error, KeyError, TypeError):
+                        pass
         self._apply(action, root)  # errors on the target itself are reported as failures
         done = [root]
         for c in kids:
             try:
                 self._apply(action, c)
                 done.append(c)
-            except psutil.NoSuchProcess:
-                pass  # child exited on its own in the meantime
-        self._track(action, done)
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                pass  # child exited on its own in the meantime, or runs with other rights
+        self._track(action, done, root.pid)
         if action == "terminate":
             gone, alive = psutil.wait_procs(done, timeout=5)
             for p in alive:
@@ -124,13 +138,15 @@ class ProcessActions:
         except (OSError, ValueError):
             return {}
 
-    def _track(self, action: str, procs: list) -> None:
+    def _track(self, action: str, procs: list, root_pid: int | None = None) -> None:
         suspended = self.suspended
         for p in procs:
             key = str(p.pid)
             if action == "suspend":
                 try:
                     rec = {"pid": p.pid, "name": p.name(), "create_time": p.create_time(), "since": time.time()}
+                    if root_pid is not None and p.pid != root_pid:
+                        rec["root"] = root_pid  # listed under the program the user acted on
                     if browser_family(rec["name"]):  # e.g. "Chrome tab" in the paused list
                         role = browser_role(rec["name"], " ".join(p.cmdline()))
                         if role_label(rec["name"], role):
@@ -154,8 +170,26 @@ class ProcessActions:
                 pass
         if len(alive) != len(suspended):
             self._save_suspended(alive)
-        return [{k: r[k] for k in ("pid", "name", "create_time", "role", "role_label") if k in r}
-                for r in alive.values()]
+        # one row per program the user paused: its processes are counted, not listed one by one
+        out: dict[str, dict] = {}
+        for key, r in alive.items():
+            row = {k: r[k] for k in ("pid", "name", "create_time", "role", "role_label") if k in r}
+            root = str(r.get("root")) if r.get("root") is not None else None
+            if root in alive:
+                continue
+            out[key] = {**row, "count": 1}
+        for r in alive.values():
+            root = str(r.get("root")) if r.get("root") is not None else None
+            if root in out:
+                out[root]["count"] += 1
+                out[root]["tree"] = True
+        rows = list(out.values())
+        try:
+            from agent.programs import enrich
+            enrich(rows)
+        except Exception:  # noqa: BLE001 - names are a nicety
+            pass
+        return rows[:20]
 
     def _save_suspended(self, suspended: dict) -> None:
         try:
@@ -230,6 +264,10 @@ class ActionExecutor(ProcessActions):
         self.seen.add(nonce)
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
         self.state_file.write_text(json.dumps(sorted(self.seen)[-5000:]))
+
+
+def _base(name: str) -> str:
+    return (name or "").lower().removesuffix(".exe")
 
 
 def admin_refusal(name: str, p: "psutil.Process | None" = None) -> str:

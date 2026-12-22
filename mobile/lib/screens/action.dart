@@ -49,11 +49,19 @@ class _ActionSheetState extends State<_ActionSheet> {
   late final List<Json> tabs = mainTabs(widget.proc);
   late String action = widget.preset ?? (tabs.isNotEmpty ? 'close_tab' : 'suspend');
   int tab = 0;
-  late bool tree = widget.proc['tree'] == true;
+  /// A worker pool (python.exe that started 42 python.exe workers): the action always covers the
+  /// whole program. Pausing only the parent would leave the load running and the program stuck.
+  bool get pool => widget.proc['tree'] == true;
+  late bool tree = pool;
   bool confirmed = false;
   bool busy = false;
 
-  bool get canTree => widget.proc['tree'] == true || ((asMap(widget.proc['group'])['count'] as num?) ?? 0) > 1;
+  bool get canTree => !pool && ((asMap(widget.proc['group'])['count'] as num?) ?? 0) > 1;
+
+  int get workers {
+    final p = widget.proc;
+    return ((p['children'] as num?) ?? (((p['count'] as num?) ?? 1) - 1)).toInt();
+  }
 
   Future<void> _send() async {
     setState(() => busy = true);
@@ -65,7 +73,7 @@ class _ActionSheetState extends State<_ActionSheet> {
         'pid': p['pid'],
         'process_name': p['name'],
         'create_time': p['create_time'],
-        'tree': tree,
+        'tree': pool || tree,
         'incident_id': widget.incidentId,
         'confirm': confirmed,
         if (isTab && tabs.isNotEmpty) ...{'tab_id': tabs[tab]['tab_id'], 'site': tabs[tab]['site']},
@@ -98,7 +106,9 @@ class _ActionSheetState extends State<_ActionSheet> {
                 children: [
                   Text('Action on ${progName(p)}', style: Theme.of(context).textTheme.titleMedium),
                   Text(
-                    '${((p['count'] as num?) ?? 1) > 1 ? 'Busiest of its ${p['count']} processes: ' : ''}${p['name']}, PID ${p['pid']}',
+                    pool
+                        ? '${p['name']}, PID ${p['pid']}: the process that started the others'
+                        : '${((p['count'] as num?) ?? 1) > 1 ? 'Busiest of its ${p['count']} processes: ' : ''}${p['name']}, PID ${p['pid']}',
                     style: muted(context),
                   ),
                   const SizedBox(height: 8),
@@ -135,6 +145,23 @@ class _ActionSheetState extends State<_ActionSheet> {
                       style: muted(context),
                     ),
                   ],
+                  if (pool && workers > 0)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.account_tree_outlined, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Applies to ${progName(p)} and all $workers of its worker processes, '
+                              'so the whole program stops using the CPU.',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   if (canTree)
                     CheckboxListTile(
                       value: tree,

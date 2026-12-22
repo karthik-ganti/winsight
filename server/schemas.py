@@ -92,6 +92,8 @@ class ProcessInfo(BaseModel):
     tab_label: str | None = Field(default=None, max_length=300)    # e.g. "www.example.com (hidden tab)"
     # plain-language fields (agent 0.8.1+, agent/programs.py)
     display_name: str | None = Field(default=None, max_length=120)  # e.g. "Google Chrome"
+    about: str | None = Field(default=None, max_length=120)         # e.g. "Web browser" (agent 0.8.4+)
+    tree: bool | None = None                                         # paused with its worker processes
     category: Literal["windows", "browser", "app"] | None = None
     publisher: str | None = Field(default=None, max_length=120)
     can_act: bool | None = None                                      # False: Windows / admin service
@@ -125,7 +127,7 @@ class HeartbeatIn(BaseModel):
     state: Literal["ok", "warning", "incident"] = "ok"
     top_processes: list[ProcessInfo] = Field(default_factory=list, max_length=20)
     programs: list[ProgramInfo] = Field(default_factory=list, max_length=12)
-    suspended: list[ProcessInfo] = Field(default_factory=list, max_length=50)
+    suspended: list[ProgramInfo] = Field(default_factory=list, max_length=50)
     net_sent_bps: float | None = None
     net_recv_bps: float | None = None
     top_network: list[NetTalker] = Field(default_factory=list, max_length=8)

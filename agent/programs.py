@@ -2,7 +2,8 @@
 
 People do not know what "svchost.exe" or "Dell.TechHub.Analytics.SubAgent.exe" is. Each process the
 agent reports gets:
-  display_name  what the program is, in words ("Google Chrome", "Windows service: Windows Update")
+  display_name  the name people know it by ("Google Chrome", "Microsoft Defender", "McAfee antivirus")
+  about         what it is, in a few words ("Web browser", "Antivirus built into Windows")
   category      "windows" (part of Windows), "browser", or "app"
   publisher     who made it (from the program file), when known
   can_act       False for processes WinSight must not or cannot change
@@ -29,21 +30,107 @@ PROTECTED = {
 }
 OWN = {"winsightagent.exe", "winsight.exe", "winsightdashboard.exe", "winsightbrowserhost.exe"}
 
-# Names whose file description is missing, too technical or misleading.
-FRIENDLY = {
-    "system": "Windows kernel (drivers and file I/O)", "registry": "Windows registry",
-    "memory compression": "Windows memory compression", "memcompression": "Windows memory compression",
-    "secure system": "Windows secure kernel", "system idle process": "Idle time", "idle": "Idle time",
-    "svchost": "Windows service host", "python": "Python program", "pythonw": "Python program (no window)",
-    "java": "Java program", "javaw": "Java program", "node": "Node.js program", "code": "Visual Studio Code",
-    "wmiprvse": "WMI Provider Host (system information queries)", "msmpeng": "Microsoft Defender antivirus",
-    "explorer": "File Explorer and desktop", "dwm": "Desktop Window Manager (draws the screen)",
-    "tiworker": "Windows Update installer", "searchhost": "Windows Search", "textinputhost": "Windows keyboard and input",
-    "widgetboard": "Windows Widgets", "widgetservice": "Windows Widgets", "msedgewebview2": "Microsoft Edge WebView2 (used by apps)",
-    "winsightagent": "WinSight agent", "winsightbrowserhost": "WinSight browser link",
-    "winsightdashboard": "WinSight dashboard",
+# The name people know a program by, and what it is in a few words. File descriptions are often
+# technical ("Antimalware Service Executable"); people know "Microsoft Defender". Processes with the
+# same name here are shown as one program ("Windows Update" = TiWorker + TrustedInstaller + ...).
+_WIN_CORE = ("Windows core", "Part of Windows that keeps the PC running")
+_UPDATE = ("Windows Update", "Downloads and installs Windows updates")
+_SEARCH = ("Windows Search", "Finds files, apps and settings")
+_DEFENDER = ("Microsoft Defender", "Antivirus built into Windows")
+_WINSIGHT = ("WinSight", "This monitoring app")
+COMMON: dict[str, tuple[str, str]] = {
+    # Windows
+    "system": ("Windows system", "The core of Windows: drivers and file access"),
+    "registry": ("Windows settings store", "Where Windows keeps its settings"),
+    "memory compression": ("Windows memory saver", "Compresses memory so more fits in RAM"),
+    "memcompression": ("Windows memory saver", "Compresses memory so more fits in RAM"),
+    "secure system": ("Windows security core", "Protected part of Windows"),
+    "system idle process": ("Idle time", "Unused CPU time"), "idle": ("Idle time", "Unused CPU time"),
+    "smss": _WIN_CORE, "csrss": _WIN_CORE, "wininit": _WIN_CORE, "winlogon": _WIN_CORE, "services": _WIN_CORE,
+    "lsass": ("Windows sign-in", "Checks passwords and keeps you signed in"),
+    "lsaiso": ("Windows sign-in", "Checks passwords and keeps you signed in"),
+    "svchost": ("Windows background service", "Background part of Windows"),
+    "wmiprvse": ("Windows Management (WMI)", "Answers apps that ask Windows about the PC"),
+    "explorer": ("File Explorer", "Windows desktop, taskbar and folders"),
+    "dwm": ("Windows display", "Draws the windows on the screen"),
+    "taskhostw": ("Windows Task Host", "Runs small Windows background tasks"),
+    "sihost": ("Windows desktop", "Parts of the desktop and notifications"),
+    "startmenuexperiencehost": ("Start menu", "The Windows Start menu"),
+    "shellexperiencehost": ("Windows taskbar", "Clock, calendar and quick settings"),
+    "shellhost": ("Windows taskbar", "Clock, calendar and quick settings"),
+    "runtimebroker": ("Windows app permissions", "Checks what Store apps may use"),
+    "applicationframehost": ("Windows app window", "Frames the windows of Store apps"),
+    "dllhost": ("COM Surrogate", "Runs helper code for apps and Explorer"),
+    "backgroundtaskhost": ("Windows background task", "A small task of a Store app"),
+    "tiworker": _UPDATE, "trustedinstaller": _UPDATE, "wuauclt": _UPDATE, "musnotification": _UPDATE,
+    "usoclient": _UPDATE, "mousocoreworker": _UPDATE, "msiexec": ("Windows Installer", "Installs or removes a program"),
+    "searchhost": _SEARCH, "searchindexer": _SEARCH, "searchprotocolhost": _SEARCH, "searchfilterhost": _SEARCH,
+    "searchapp": _SEARCH, "searchui": _SEARCH,
+    "textinputhost": ("Windows keyboard", "Typing, emoji and touch keyboard"),
+    "ctfmon": ("Windows keyboard", "Typing, emoji and touch keyboard"),
+    "widgets": ("Windows Widgets", "News and weather panel"), "widgetboard": ("Windows Widgets", "News and weather panel"),
+    "widgetservice": ("Windows Widgets", "News and weather panel"),
+    "spoolsv": ("Print Spooler", "Sends documents to printers"),
+    "audiodg": ("Windows audio", "Plays sound"), "fontdrvhost": ("Windows fonts", "Draws text on the screen"),
+    "conhost": ("Console window", "Window of a command-line program"),
+    "wudfhost": ("Windows device driver", "Driver for a USB or built-in device"),
+    "taskmgr": ("Task Manager", "Windows Task Manager"),
+    "phoneexperiencehost": ("Phone Link", "Connects your phone to the PC"),
+    "msedgewebview2": ("Edge WebView2", "Shows web pages inside other apps"),
+    "msmpeng": _DEFENDER, "nissrv": _DEFENDER, "mpdefendercoreservice": _DEFENDER, "mpcmdrun": _DEFENDER,
+    "defenderaiplatformhost": _DEFENDER,
+    "gamingservices": ("Xbox gaming services", "Installs and runs Xbox and Store games"),
+    "gamingservicesnet": ("Xbox gaming services", "Installs and runs Xbox and Store games"),
+    "gameinputredistservice": ("Xbox game controllers", "Game controller support"),
+    "xboxservice": ("Xbox game controllers", "Game controller support"),
+    "crashpad_handler": ("Crash reporter", "Sends crash reports of an app"),
+    "securityhealthservice": ("Windows Security", "Shows the PC's security status"),
+    "securityhealthsystray": ("Windows Security", "Shows the PC's security status"),
+    "smartscreen": ("Defender SmartScreen", "Checks downloads and websites"),
+    # common apps
+    "chrome": ("Google Chrome", "Web browser"), "msedge": ("Microsoft Edge", "Web browser"),
+    "firefox": ("Firefox", "Web browser"), "brave": ("Brave", "Web browser"), "opera": ("Opera", "Web browser"),
+    "code": ("Visual Studio Code", "Code editor"), "devenv": ("Visual Studio", "Programming tool"),
+    "python": ("Python", "A Python script"), "pythonw": ("Python", "A Python script (no window)"),
+    "java": ("Java", "A Java program"), "javaw": ("Java", "A Java program"),
+    "node": ("Node.js", "A JavaScript program"), "git": ("Git", "Version control"),
+    "dart": ("Dart", "Flutter and Dart developer tool"), "adb": ("Android Debug Bridge", "Phone developer tool"),
+    "bash": ("Bash", "Command line"),
+    "cmd": ("Command Prompt", "Command line"), "powershell": ("PowerShell", "Command line"),
+    "pwsh": ("PowerShell", "Command line"), "windowsterminal": ("Windows Terminal", "Command line"),
+    "onedrive": ("OneDrive", "Keeps files in sync with the cloud"),
+    "ms-teams": ("Microsoft Teams", "Chat and meetings"), "teams": ("Microsoft Teams", "Chat and meetings"),
+    "outlook": ("Outlook", "Email and calendar"), "olk": ("Outlook", "Email and calendar"),
+    "winword": ("Microsoft Word", "Documents"), "excel": ("Microsoft Excel", "Spreadsheets"),
+    "powerpnt": ("Microsoft PowerPoint", "Presentations"),
+    "whatsapp": ("WhatsApp", "Messages and calls"), "telegram": ("Telegram", "Messages"),
+    "zoom": ("Zoom", "Meetings"), "discord": ("Discord", "Chat and voice"), "spotify": ("Spotify", "Music"),
+    "steam": ("Steam", "Games"), "vlc": ("VLC", "Video player"), "acrobat": ("Adobe Acrobat", "PDF reader"),
+    "acrord32": ("Adobe Acrobat", "PDF reader"),
+    "winsightagent": _WINSIGHT, "winsight": _WINSIGHT, "winsightbrowserhost": _WINSIGHT,
+    "winsightdashboard": _WINSIGHT,
 }
-GENERIC = re.compile(r"operating system|^$", re.I)
+# Makers that install many small background programs with technical names. Shown as one program
+# ("McAfee antivirus", 6 processes), matched on the file's company name (or the file name).
+BRANDS: list[tuple[str, str, str]] = [  # (regex on company / file name, name, what it is)
+    (r"^mcafee", "McAfee antivirus", "Antivirus"),
+    (r"^norton|^symantec", "Norton antivirus", "Antivirus"),
+    (r"^avast", "Avast antivirus", "Antivirus"), (r"^avg\b", "AVG antivirus", "Antivirus"),
+    (r"^kaspersky|^ao kaspersky", "Kaspersky antivirus", "Antivirus"),
+    (r"quick ?heal", "Quick Heal antivirus", "Antivirus"), (r"^eset\b", "ESET antivirus", "Antivirus"),
+    (r"^bitdefender", "Bitdefender antivirus", "Antivirus"),
+    (r"^dell\b|^dell\.", "Dell software", "Support and update tools from Dell"),
+    (r"^hp\b|^hewlett", "HP software", "Support and update tools from HP"),
+    (r"^lenovo", "Lenovo software", "Support and update tools from Lenovo"),
+    (r"^asustek|^asus\b", "ASUS software", "Support and update tools from ASUS"),
+    (r"^acer\b", "Acer software", "Support and update tools from Acer"),
+    (r"^intel\b", "Intel software", "Drivers and tools from Intel"),
+    (r"^nvidia", "NVIDIA graphics", "Graphics driver and tools"),
+    (r"^advanced micro devices|^amd\b", "AMD graphics", "Graphics driver and tools"),
+    (r"^realtek", "Realtek audio", "Sound driver and tools"),
+    (r"^dolby", "Dolby audio", "Sound enhancement"),
+]
+GENERIC = re.compile(r"operating system|^microsoft windows$|^$", re.I)
 NOTES = {
     "own": "This is WinSight itself.",
     "windows_needed": "Part of Windows that the PC needs to keep running, so WinSight never pauses or ends it.",
@@ -122,27 +209,37 @@ def _key(name: str) -> str:
     return (name or "").lower().removesuffix(".exe")
 
 
-def display_name(name: str, exe: str | None = None, services: list[str] | None = None) -> str:
+def common_name(name: str, exe: str | None = None, services: list[str] | None = None) -> tuple[str, str | None]:
+    """(the name people know the program by, what it is in a few words or None)."""
     key = _key(name)
     if key == "svchost" and services:
-        return "Windows service: " + ", ".join(services[:2])
-    if key in FRIENDLY:
-        return FRIENDLY[key]
+        return "Windows service: " + ", ".join(services[:2]), "Background part of Windows"
+    if key in COMMON:
+        return COMMON[key]
     fs = file_strings(exe)
+    company = fs.get("CompanyName", "")
+    for pattern, brand, what in BRANDS:
+        if re.search(pattern, company, re.I) or re.search(pattern, key, re.I):
+            return brand, what
     desc, prod = fs.get("FileDescription", ""), fs.get("ProductName", "")
 
     def good(s):
         return s and not GENERIC.search(s) and _key(s) != key and len(s) >= 3 and "\\" not in s
 
-    if good(desc) and (len(desc) <= 45 or not good(prod) or len(prod) >= len(desc)):
-        return desc if len(desc) <= 60 else desc[:57] + "..."
-    if good(prod):
-        return prod
+    # the product ("Zoom Workplace") is the name people know; the description says what this file does
+    if good(prod) and len(prod) <= 40:
+        return prod, desc if good(desc) and desc.lower() != prod.lower() and len(desc) <= 60 else None
+    if good(desc):
+        return (desc if len(desc) <= 60 else desc[:57] + "..."), None
     from agent.attribution import describe
     what, _ = describe(name)
     if what:
-        return what.split(":")[0].split(" (")[0]
-    return re.sub(r"\.exe$", "", name or "?", flags=re.I)
+        return what.split(":")[0].split(" (")[0], None
+    return re.sub(r"\.exe$", "", name or "?", flags=re.I), None
+
+
+def display_name(name: str, exe: str | None = None, services: list[str] | None = None) -> str:
+    return common_name(name, exe, services)[0]
 
 
 def in_windows(exe: str | None) -> bool:
@@ -160,7 +257,11 @@ def program_info(name: str, exe: str | None = None, pid: int | None = None, crea
                or _key(name) in ("memcompression",))
     category = "browser" if browser_family(name) else "windows" if windows else "app"
     fs = file_strings(exe)
-    info = {"display_name": display_name(name, exe, services), "category": category,
+    common, about = common_name(name, exe, services)
+    if not about:
+        about = ("Part of Windows" if category == "windows" else "Web browser" if category == "browser"
+                 else f"App from {fs['CompanyName']}" if fs.get("CompanyName") else None)
+    info = {"display_name": common, "about": about, "category": category,
             "publisher": fs.get("CompanyName") or ("Microsoft" if windows else None)}
     mine = owned_by_me(pid, create_time)
     note = None

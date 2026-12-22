@@ -225,3 +225,38 @@ def test_suspended_entry_dropped_when_process_exits(key, executor, sleeper):
     sleeper.kill()
     sleeper.wait(timeout=10)
     assert executor.suspended_list() == []
+
+
+def test_worker_pool_is_paused_whole_and_listed_once(key, executor):
+    """Suspend on the parent of a worker pool (python.exe started by python.exe) always takes the
+    workers too, even when the request did not ask for them (older phone apps), and the paused list
+    shows one row for the program, not one per worker."""
+    code = ("import subprocess, sys, time; "
+            "[subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)']) for _ in range(3)]; "
+            "time.sleep(120)")
+    p = subprocess.Popen([sys.executable, "-c", code])
+    try:
+        root = _wait_proc(p.pid)
+        deadline = time.time() + 15
+        while time.time() < deadline and len(root.children(recursive=True)) < 3:
+            time.sleep(0.2)
+        kids = root.children(recursive=True)
+        assert len(kids) >= 3, "workers did not start"
+        r = executor.handle(target_cmd(key, root, "suspend", tree=False))
+        assert r["status"] == "succeeded" and "child process" in r["detail"], r
+        assert all(k.status() == psutil.STATUS_STOPPED for k in kids)
+        listed = executor.suspended_list()
+        assert len(listed) == 1 and listed[0]["pid"] == root.pid
+        assert listed[0]["count"] == 1 + len(kids) and listed[0]["tree"] is True
+        r = executor.handle(target_cmd(key, root, "resume", tree=False))
+        assert r["status"] == "succeeded"
+        assert all(k.status() != psutil.STATUS_STOPPED for k in kids)
+        assert executor.suspended_list() == []
+    finally:
+        try:
+            for proc in psutil.Process(p.pid).children(recursive=True):
+                proc.kill()
+        except psutil.Error:
+            pass
+        p.kill()
+        p.wait(timeout=10)

@@ -439,6 +439,18 @@ def test_app_download_hidden_then_served(tmp_path):
     r = client.get("/download/app")
     assert r.status_code == 200 and r.content == b"PK-apk"
     assert r.headers["content-type"] == "application/vnd.android.package-archive"
+    assert client.get("/api/app/latest").status_code == 404  # no version file yet
+    settings.app_apk_path.with_suffix(".apk.json").write_text('{"version": "1.0.2", "build": 3}')
+    assert client.get("/api/app/latest").json() == {"version": "1.0.2", "build": 3, "url": "/download/app"}
+
+
+def test_heartbeat_keeps_a_paused_program_as_one_row(tmp_path):
+    from server.schemas import HeartbeatIn
+    hb = HeartbeatIn.model_validate({"ts": 1.0, "state": "ok", "risk": 0.1, "suspended": [
+        {"pid": 16800, "name": "python.exe", "display_name": "Python", "about": "A Python script",
+         "count": 43, "tree": True, "can_act": True}]})
+    row = hb.suspended[0].model_dump(exclude_none=True)
+    assert row["count"] == 43 and row["tree"] is True and row["about"] == "A Python script"
 
 
 def test_app_headline_for_an_uncertain_diagnosis():

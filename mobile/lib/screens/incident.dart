@@ -141,6 +141,7 @@ class _IncidentBody extends StatelessWidget {
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     if (exeName(top).isNotEmpty) TextSpan(text: ' (${exeName(top)})', style: muted(context)),
+                    if (about(top).isNotEmpty) TextSpan(text: ' · ${about(top)}', style: muted(context)),
                     if (top['role_label'] != null) TextSpan(text: ' · ${top['role_label']}', style: muted(context)),
                     if (top['tab_label'] != null) TextSpan(text: ': ${top['tab_label']}'),
                     TextSpan(
@@ -220,13 +221,25 @@ class _IncidentBody extends StatelessWidget {
                   icon: const Icon(Icons.bolt),
                   label: Text('Take action on ${progName(top)}...', overflow: TextOverflow.ellipsis),
                   onPressed: () async {
+                    // act on what the agent reports now, not on what this screen loaded minutes ago
+                    var ev2 = ev;
+                    try {
+                      ev2 = asMap(asMap(await Api.instance.get('/api/incidents/${i['id']}'))['evidence']);
+                    } catch (_) {}
+                    final top2 = asMap(ev2['top_process']);
+                    if (!context.mounted) return;
+                    if (top2['pid'] == null || !canAct(top2)) {
+                      snack(context, 'The incident has changed. Check the updated details.');
+                      await reload();
+                      return;
+                    }
                     final sent = await showActionSheet(
                       context,
                       deviceId: i['device_id'] as String,
-                      proc: {...top, 'group': group},
+                      proc: {...top2, 'group': asMap(ev2['process_group'])},
                       incidentId: i['id'] as String,
                     );
-                    if (sent) await reload();
+                    if (sent || top2['pid'] != top['pid']) await reload();
                   },
                 ),
               ],

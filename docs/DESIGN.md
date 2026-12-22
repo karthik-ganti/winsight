@@ -338,10 +338,14 @@ it reports, the agent adds (agent/programs.py):
 
 | Field | Source |
 |---|---|
-| `display_name` | a small built-in list for names whose file description is unhelpful; else the program file's FileDescription or ProductName (version resource, cached per file); for service hosts the names of the Windows services they run ("Windows service: Windows Update") |
+| `display_name` | the name people know the program by. A built-in list of about 100 common Windows parts and apps ("Microsoft Defender", not "Antimalware Service Executable"; "File Explorer", "Windows Update"); makers that install many small background programs are shown as one ("McAfee antivirus", "Dell software", "Intel software", matched on the file's CompanyName); else the file's ProductName, then its FileDescription (version resource, cached per file); for service hosts the names of the Windows services they run ("Windows service: Windows Update") |
+| `about` | what it is in a few words ("Web browser", "Antivirus built into Windows", "App from Zoom Video Communications") |
 | `category` | `windows` (file under the Windows folder, or a core process without a file), `browser`, or `app` |
 | `publisher` | the file's CompanyName |
 | `can_act`, `note` | false, with a plain reason, for protected processes, security software, WinSight itself and processes Windows does not let the user change (SYSTEM services, other users) |
+
+Processes with the same `display_name` form one program row, so all of McAfee's services, or
+TiWorker and TrustedInstaller ("Windows Update"), appear once with a process count.
 
 The heartbeat also carries `programs`: all sampled processes grouped by program with totals
 ("Google Chrome, 21 processes, CPU 14 %, 1.7 GB"). An action on a program row targets its

@@ -202,7 +202,7 @@ class DeviceScreen extends StatelessWidget {
   }
 }
 
-/// One program (all its processes together): plain name, file name, process count, totals.
+/// One program (all its processes together): the name people know, what it is, file name, count, totals.
 class _ProgramRow extends StatelessWidget {
   const _ProgramRow(this.g, {this.trailing});
   final Json g;
@@ -224,10 +224,13 @@ class _ProgramRow extends StatelessWidget {
       ),
       subtitle: Text(
         [
-          '${g['name']}${count > 1 ? ' · $count processes' : ''}',
-          'CPU ${pct(g['total_cpu_pct'] ?? g['cpu_pct'])}',
-          mem(g['total_private_mb'] ?? g['private_mb']),
-        ].join(' · '),
+          if (about(g).isNotEmpty) about(g),
+          [
+            '${g['name']}${count > 1 ? ' · $count processes' : ''}',
+            'CPU ${pct(g['total_cpu_pct'] ?? g['cpu_pct'])}',
+            mem(g['total_private_mb'] ?? g['private_mb']),
+          ].join(' · '),
+        ].join('\n'),
       ),
       trailing: trailing,
     );
@@ -260,6 +263,7 @@ class _ProcRow extends StatelessWidget {
         [
           if (exeName(p).isNotEmpty) exeName(p),
           'PID ${p['pid']}',
+          if (((p['count'] as num?) ?? 1) > 1) '${p['count']} processes',
           if (p['cpu_pct'] is num) 'CPU ${pct(p['cpu_pct'])}',
           if (p['private_mb'] is num) mem(p['private_mb']),
           if (role.isNotEmpty) role,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../labels.dart';
+import '../update.dart';
 import '../widgets.dart';
 import 'device.dart';
 import 'incidents.dart';
@@ -29,6 +30,7 @@ class DevicesTab extends StatelessWidget {
         return ListView(
           padding: const EdgeInsets.only(bottom: 24),
           children: [
+            const UpdateBanner(),
             if (open.isNotEmpty)
               Section(
                 title: 'Open incidents',

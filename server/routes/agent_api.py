@@ -44,7 +44,7 @@ def heartbeat(body: HeartbeatIn, request: Request, device: Device = Depends(curr
                      "disk_busy_pct": body.disk_busy_pct,
                      "top_processes": [p.model_dump(exclude_none=True) for p in body.top_processes],
                      "programs": [p.model_dump(exclude_none=True) for p in body.programs],
-                     "suspended": [p.model_dump() for p in body.suspended],
+                     "suspended": [p.model_dump(exclude_none=True) for p in body.suspended],
                      "net_sent_bps": body.net_sent_bps, "net_recv_bps": body.net_recv_bps,
                      "top_network": [t.model_dump() for t in body.top_network]}
     db.add(Snapshot(device_id=device.id, ts=body.ts, cpu_pct=body.cpu_pct, mem_pct=body.mem_pct,

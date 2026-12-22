@@ -270,6 +270,7 @@ async function viewDevice(id) {
         <div class="table-wrap"><table>
           <tr><th>Program</th><th class="num">CPU</th><th class="num">Memory</th><th></th></tr>
           ${progs.map((g, i) => `<tr><td><b>${esc(progName(g))}</b>${lockTag(g)}
+              ${g.about ? `<div class="small">${esc(g.about)}</div>` : ""}
               <div class="small muted">${esc(g.name)}${g.count > 1 ? ` · ${g.count} processes` : ""}${roleTag(g)}</div></td>
             <td class="num">${pct(g.total_cpu_pct)}</td><td class="num">${mem(g.total_private_mb)}</td>
             <td>${g.can_act === false ? "" : `<button data-prog="${i}">Act</button>`}</td></tr>`).join("")}
@@ -282,7 +283,8 @@ async function viewDevice(id) {
       ${paused.length ? `<div class="card"><h2>Paused by WinSight</h2>
         <p class="small muted">These programs are suspended. Resume them when the PC has recovered, or end them.</p>
         <div class="table-wrap"><table><tr><th>Process</th><th class="num">PID</th><th></th></tr>
-          ${paused.map((p, i) => `<tr><td>${esc(progName(p))}${roleTag(p)}</td><td class="num">${p.pid}</td>
+          ${paused.map((p, i) => `<tr><td>${esc(progName(p))}${roleTag(p)}${p.count > 1
+            ? ` <span class="small muted">(${p.count} processes)</span>` : ""}</td><td class="num">${p.pid}</td>
             <td class="row"><button data-resume="${i}">Resume</button>
               <button class="danger" data-end="${i}">End</button></td></tr>`).join("")}
         </table></div></div>` : ""}
@@ -399,6 +401,7 @@ async function viewIncident(id) {
     </div>
     <div class="card"><h2>Evidence</h2>
       ${top ? `<p>Most involved program: <b>${esc(progName(top))}</b>${lockTag(top)}${roleTag(top)}
+        ${top.about ? `<span class="small muted">· ${esc(top.about)}</span>` : ""}
         <span class="small muted">(${esc(top.name)}${top.pid ? `, PID ${top.pid}` : ""})</span>
         ${top.cpu_pct != null ? `- CPU ${pct(top.cpu_pct)}` : ""}
         ${top.mem_growth_mb ? `- memory +${Math.round(top.mem_growth_mb)} MB/min` : ""}
@@ -428,7 +431,14 @@ async function viewIncident(id) {
     await api(`/api/incidents/${id}/ack`, { method: "POST" });
     route();
   });
-  $("#act")?.addEventListener("click", () => actionDialog(i.device_id, { ...top, group }, id));
+  $("#act")?.addEventListener("click", async () => {
+    // act on what the agent reports now, not on what this page loaded minutes ago
+    let ev2 = ev;
+    try { ev2 = (await api(`/api/incidents/${id}`)).evidence || ev; } catch { /* keep what is shown */ }
+    const top2 = ev2.top_process || {};
+    if (!top2.pid || top2.can_act === false) { toast("The incident has changed. Check the updated details."); route(); return; }
+    actionDialog(i.device_id, { ...top2, group: ev2.process_group }, id);
+  });
 }
 
 const others = (i) => ((i.evidence || {}).candidates || []).filter((c) => c !== i.cause);
@@ -446,13 +456,17 @@ function timelineTable(tl) {
 // ----------------------------------------------------------------- action --
 function actionDialog(deviceId, proc, incidentId, preset = null) {
   const m = $("#modal");
-  const canTree = proc.tree || (proc.group && proc.group.count > 1);
+  // a worker pool (python.exe that started 42 python.exe workers): always the whole program
+  const pool = !!proc.tree;
+  const canTree = !pool && proc.group && proc.group.count > 1;
+  const workers = proc.children ?? ((proc.count || 1) - 1);
   const tabs = mainTabs(proc);
   const actions = Object.entries(ACTIONS).filter(([k]) => tabs.length || !TAB_ACTIONS.includes(k));
   if (tabs.length && !preset) preset = "close_tab";
   m.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="mt">
     <h2 id="mt">Action on ${esc(progName(proc))}</h2>
-    <p class="small muted">${proc.count > 1 ? `Busiest of its ${proc.count} processes: ` : ""}${esc(proc.name)}, PID ${proc.pid}</p>
+    <p class="small muted">${pool ? `${esc(proc.name)}, PID ${proc.pid}: the process that started the others`
+      : `${proc.count > 1 ? `Busiest of its ${proc.count} processes: ` : ""}${esc(proc.name)}, PID ${proc.pid}`}</p>
     <form id="af">
       <label>Action <select name="action">${actions
         .map(([k, v]) => `<option value="${k}" ${k === preset ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
@@ -460,8 +474,10 @@ function actionDialog(deviceId, proc, incidentId, preset = null) {
         ${t.title ? `- ${esc(t.title.slice(0, 40))}` : ""} (${t.focused ? "in front" : t.visible ? "visible" : "hidden"})</option>`).join("")}</select></label>
         <p class="small muted">Closing or discarding a tab leaves the rest of the browser running. Ending the
           process closes every tab listed here.</p>` : ""}
-      ${canTree ? `<label class="row" style="font-weight:400"><input type="checkbox" name="tree" ${proc.tree ? "checked" : ""}>
-        Also apply to its ${proc.children ? `${proc.children} worker` : "child"} processes</label>` : ""}
+      ${pool && workers > 0 ? `<p>Applies to <b>${esc(progName(proc))}</b> and all ${workers} of its worker
+        processes, so the whole program stops using the CPU.</p>` : ""}
+      ${canTree ? `<label class="row" style="font-weight:400"><input type="checkbox" name="tree">
+        Also apply to its child processes</label>` : ""}
       <p class="small muted">The agent double-checks the request: protected system processes, other users'
         processes and the agent itself are always refused. WinSight runs without administrator rights, so
         Windows itself blocks changes to administrator programs. Commands expire after 5 minutes.</p>
@@ -482,7 +498,7 @@ function actionDialog(deviceId, proc, incidentId, preset = null) {
       const isTab = TAB_ACTIONS.includes(f.get("action"));
       await api(`/api/devices/${deviceId}/commands`, { method: "POST", body: {
         action: f.get("action"), pid: proc.pid, process_name: proc.name, create_time: proc.create_time ?? null,
-        tree: f.get("tree") === "on", incident_id: incidentId, confirm: f.get("confirm") === "on",
+        tree: pool || f.get("tree") === "on", incident_id: incidentId, confirm: f.get("confirm") === "on",
         ...(isTab && tab ? { tab_id: tab.tab_id, site: tab.site } : {}) } });
       close();
       toast("Sent. The agent picks it up within ~15 s.");

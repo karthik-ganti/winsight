@@ -51,6 +51,9 @@ String kindText(String? k) => kinds[k] ?? k ?? 'Incident';
 /// Plain program name (agent 0.8.1+): "Google Chrome" instead of chrome.exe.
 String progName(Json p) => '${p['display_name'] ?? p['name'] ?? '?'}';
 
+/// What the program is, in a few words ("Web browser", "Antivirus built into Windows"), or ''.
+String about(Json p) => '${p['about'] ?? ''}';
+
 /// The file name when it differs from the plain name, else ''.
 String exeName(Json p) {
   final d = p['display_name'] as String?, n = '${p['name'] ?? ''}';

@@ -437,34 +437,35 @@ class Engine:
                         inc["explanation"] = self.explain(a, k=d["k"])
                     except Exception:
                         log.exception("SHAP explanation failed")
-                top = d["evidence"].get("top_process") or {}
-                proc = proc_text(top, d["evidence"].get("process_group"))
-                cands = (d["evidence"].get("network") or {}).get("candidates") or []
-                if not top and cands:
-                    proc = ("one of these programs (" + ", ".join(cands) + ")" if len(cands) > 1
-                            else f"probably {cands[0]}")
-                site = next((t["site"] for t in top.get("tabs") or [] if t.get("frame") == "main"), None)
-                key = d["cause"]
-                net_kind = (inc.get("net_kinds") or [None])[0]
-                if inc["kind"] == "network" and key not in nw.NETWORK_CAUSES and net_kind:
-                    key = NET_CAUSE_BY_KIND[net_kind]  # the detector's advice when the model names no network cause
-                if d["cause"] == "suspicious" and top.get("role") == "tab":
-                    key = "suspicious_tab_known" if site else "suspicious_tab"
-                elif site and d["cause"] in ("cpu_runaway", "memory_leak", "normal_heavy"):
-                    proc = f"the {site} tab in {top.get('name')}"  # name the tab, not "chrome"
-                if site and key in nw.NETWORK_CAUSES:
-                    proc = f"the {site} tab in {top.get('name')}"
-                fields = {"proc": proc, "label": top.get("role_label") or "browser tab", "site": site,
-                          "browser": (top.get("role_label") or "").split(" ")[0] or top.get("name"),
-                          **net_fields(a.get("net") or {})}
-                inc["recommendations"] = [r.format_map(fields)
-                                          for r in RECOMMENDATIONS.get(key, RECOMMENDATIONS["normal"])]
-                inc["recommendations"] = [r[0].upper() + r[1:] for r in inc["recommendations"]]
-                if top.get("can_act") is False and key in ADMIN_SENSITIVE:
-                    inc["recommendations"] = admin_recommendations(inc["recommendations"], top)
-                if d["cause"] == "normal" and inc["kind"] != "network":
-                    inc["recommendations"] = attr_mod.advice(attribution)
-                inc["summary"] = summary_text(inc)
+            # advice and summary follow the latest confidence and worker count (sent when changed)
+            top = d["evidence"].get("top_process") or {}
+            proc = proc_text(top, d["evidence"].get("process_group"))
+            cands = (d["evidence"].get("network") or {}).get("candidates") or []
+            if not top and cands:
+                proc = ("one of these programs (" + ", ".join(cands) + ")" if len(cands) > 1
+                        else f"probably {cands[0]}")
+            site = next((t["site"] for t in top.get("tabs") or [] if t.get("frame") == "main"), None)
+            key = d["cause"]
+            net_kind = (inc.get("net_kinds") or [None])[0]
+            if inc["kind"] == "network" and key not in nw.NETWORK_CAUSES and net_kind:
+                key = NET_CAUSE_BY_KIND[net_kind]  # the detector's advice when the model names no network cause
+            if d["cause"] == "suspicious" and top.get("role") == "tab":
+                key = "suspicious_tab_known" if site else "suspicious_tab"
+            elif site and d["cause"] in ("cpu_runaway", "memory_leak", "normal_heavy"):
+                proc = f"the {site} tab in {top.get('name')}"  # name the tab, not "chrome"
+            if site and key in nw.NETWORK_CAUSES:
+                proc = f"the {site} tab in {top.get('name')}"
+            fields = {"proc": proc, "label": top.get("role_label") or "browser tab", "site": site,
+                      "browser": (top.get("role_label") or "").split(" ")[0] or top.get("name"),
+                      **net_fields(a.get("net") or {})}
+            inc["recommendations"] = [r.format_map(fields)
+                                      for r in RECOMMENDATIONS.get(key, RECOMMENDATIONS["normal"])]
+            inc["recommendations"] = [r[0].upper() + r[1:] for r in inc["recommendations"]]
+            if top.get("can_act") is False and key in ADMIN_SENSITIVE:
+                inc["recommendations"] = admin_recommendations(inc["recommendations"], top)
+            if d["cause"] == "normal" and inc["kind"] != "network":
+                inc["recommendations"] = attr_mod.advice(attribution)
+            inc["summary"] = summary_text(inc)
             return inc, changed
         if self.incident is not None:
             self._healthy_since = self._healthy_since or now

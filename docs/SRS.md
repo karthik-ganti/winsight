@@ -137,6 +137,7 @@ the response to its heartbeat.
 | FR-A20 | Watch the network without administrator rights: TCP/UDP counters (failed and reset connections, retransmissions, datagrams to closed ports), packets per second on the network cards, CPU time in interrupts/DPCs, and per program the number of connections, unanswered connection attempts and distinct remote addresses in the last minute, plus its network traffic (Windows' per-process "other I/O", counted only for programs with remote connections). Detect a sustained upload, scan-like behaviour and a packet flood with documented rules (ml/netwatch.py) and open a "network" incident even when the PC is not slow; an upload becomes an alarm only when the root-cause model's top cause is a suspicious upload for one minute (backups and cloud sync upload too). Name the program behind a scan; for an upload list the programs that held a connection all minute, most likely first, without naming one (the per-program counter is unreliable for network traffic); none for a flood, which comes from another machine. Only counts are stored or sent; remote addresses are kept in memory for one minute to count them. |
 | FR-A21 | Report programs in plain words: a friendly name (from the program file or the names of the Windows services it hosts), its publisher, whether it is part of Windows, and the busiest programs with all their processes together. Mark the programs WinSight may not change (part of Windows, security software, services with administrator rights, other users) with the reason, and never advise pausing them. |
 | FR-A22 | Keep one diagnosis per incident: recovery ("normal") never replaces a diagnosed fault; another fault replaces it only when at least as confident or seen 3 times in a row. For a worker pool name the program that started the workers and act on it with all its workers. |
+| FR-A23 | Name programs by the name people know them by, with a few words on what each is, and show the processes of one maker's background software as one program. An action on a process always includes its workers of the same program, even when the request does not ask for them, and the paused list shows one row per program. |
 
 ### 3.2 Fault-injection lab
 | ID | Requirement |
@@ -195,6 +196,7 @@ the response to its heartbeat.
 | FR-P3 | Send remote actions (including tab actions) only after the user confirms, with the same choices as the web dashboard. |
 | FR-P4 | Receive incident alerts while the app is closed; tapping an alert opens that incident, with its details loaded from the WinSight server. |
 | FR-P5 | Create enrollment codes for new PCs and change the Telegram and e-mail alert settings. |
+| FR-P6 | Tell the user when the server offers a newer app build than the installed one, with a one-tap download. Reload an incident before acting on it, so the action targets what the agent reports now. |
 
 ---
 

@@ -1,4 +1,5 @@
 """Application factory for the WinSight cloud API (see server/main.py)."""
+import json
 import logging
 from pathlib import Path
 
@@ -64,6 +65,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No Android app on this server")
         return FileResponse(path, filename="WinSight.apk",
                             media_type="application/vnd.android.package-archive")
+
+    @app.get("/api/app/latest")
+    def app_latest():
+        """Version of the APK on /download/app, so the app can say "a new version is available".
+        Read from WinSight.apk.json ({"version": "1.0.2", "build": 3}), written when the APK is uploaded."""
+        info = settings.app_apk_path.with_suffix(".apk.json")
+        if not settings.app_apk_path.is_file() or not info.is_file():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No app version published")
+        try:
+            data = json.loads(info.read_text())
+            return {"version": str(data["version"]), "build": int(data["build"]), "url": "/download/app"}
+        except (OSError, ValueError, KeyError, TypeError):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No app version published")
 
     if WEB_DIR.exists():
         app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
