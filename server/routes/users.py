@@ -44,7 +44,7 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
 
 @router.post("/auth/google", response_model=TokenOut)
 def google_login(body: GoogleLoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
-    """Sign in with a Google ID token (the Android app's "Sign in with Google").
+    """Sign in with a Google ID token ("Sign in with Google" in the Android app and the website).
 
     1. The Google account was connected before: signed in.
     2. An account already uses the same email: connected, but only once its password is given.
@@ -120,4 +120,6 @@ def public_config(request: Request):
     s = request.app.state.settings
     return {"telegram": bool(s.telegram_bot_token), "email": bool(s.smtp_host), "push": True,
             "app_push": request.app.state.fcm_sender is not None,
-            "agent_download": s.agent_download, "app_download": s.app_download}
+            "agent_download": s.agent_download, "app_download": s.app_download,
+            # the website's "Sign in with Google" button (the first id is the Web client id)
+            "google_client_id": s.google_client_ids[0] if s.google_client_ids else None}

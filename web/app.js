@@ -143,8 +143,13 @@ async function api(path, opts = {}) {
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    // detail: a message, a list of validation errors, or {code, message, ...} that the page handles
     const d = data.detail;
-    throw new Error(Array.isArray(d) ? d.map((x) => x.msg).join("; ") : d || res.statusText);
+    const obj = d && typeof d === "object" && !Array.isArray(d);
+    const err = new Error(Array.isArray(d) ? d.map((x) => x.msg).join("; ") : (obj ? d.message : d) || res.statusText);
+    err.status = res.status;
+    if (obj) Object.assign(err, { code: d.code, detail: d });
+    throw err;
   }
   return data;
 }
@@ -193,9 +198,10 @@ function authForm(title, register) {
         <label>Password <input name="password" type="password" required minlength="8"
           autocomplete="${register ? "new-password" : "current-password"}"></label>
         <button class="primary">${register ? "Create account" : "Log in"}</button>
-        <p class="small muted">${register ? 'Have an account? <a href="#/login">Log in</a>'
-                                          : 'New here? <a href="#/register">Create an account</a>'}</p>
       </form>
+      <div id="google" class="google" hidden><div class="or">or</div><div id="gbtn"></div></div>
+      <p class="small muted">${register ? 'Have an account? <a href="#/login">Log in</a>'
+                                        : 'New here? <a href="#/register">Create an account</a>'}</p>
     </div>`;
   $("#f").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -208,10 +214,88 @@ function authForm(title, register) {
       toast(err.message);
     }
   });
+  googleButton(register);
 }
 // Function declarations (not const) so the routes table above can reference them.
 function viewLogin() { return authForm("Log in", false); }
 function viewRegister() { return authForm("Create account", true); }
+
+// ----------------------------------------------------- Sign in with Google --
+// Google's own button (Google Identity Services). Google's script is loaded only when the login or
+// sign-up page is shown, and only if the server has Google sign-in set up. The ID token goes to the
+// same server check as the Android app: POST /api/auth/google.
+let googleClientId = null; // the client id Google's script was set up with
+function loadGoogleScript() {
+  loadGoogleScript.loading ??= new Promise((resolve, reject) => {
+    const s = Object.assign(document.createElement("script"),
+      { src: "https://accounts.google.com/gsi/client", async: true });
+    s.onload = resolve;
+    s.onerror = () => { loadGoogleScript.loading = null; s.remove(); reject(new Error("Google sign-in did not load")); };
+    document.head.append(s);
+  });
+  return loadGoogleScript.loading;
+}
+
+async function googleButton(register) {
+  const box = $("#google");
+  try {
+    const { google_client_id: id } = await api("/api/config");
+    if (!id) return;
+    if (!window.google?.accounts?.id) await loadGoogleScript();
+    if (!box.isConnected) return; // the page changed while Google's script loaded
+    if (googleClientId !== id) {
+      google.accounts.id.initialize({ client_id: id, callback: (r) => googleSignIn(r.credential), ux_mode: "popup" });
+      googleClientId = id;
+    }
+    box.hidden = false;
+    google.accounts.id.renderButton($("#gbtn"), {
+      type: "standard", size: "large", shape: "rectangular", logo_alignment: "left",
+      theme: matchMedia("(prefers-color-scheme: dark)").matches ? "filled_black" : "outline",
+      text: register ? "signup_with" : "signin_with",
+      width: Math.min(400, Math.max(200, Math.floor(box.clientWidth))),
+    });
+  } catch {
+    box.hidden = true; // offline, or Google blocked by the browser or network: the password form still works
+  }
+}
+
+// Returns true once signed in. An existing account with the same email asks for its password once.
+async function googleSignIn(idToken, password) {
+  try {
+    const r = await api("/api/auth/google", { method: "POST", body: { id_token: idToken, ...(password ? { password } : {}) } });
+    localStorage.setItem("token", r.access_token);
+    location.hash = "#/";
+    return true;
+  } catch (err) {
+    if (err.code === "password_required" && !password) connectGoogleDialog(idToken, err.detail.email);
+    else toast(err.message);
+    return false;
+  }
+}
+
+function connectGoogleDialog(idToken, email) {
+  const m = $("#modal");
+  m.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="gt">
+    <h2 id="gt">Connect Google to your account</h2>
+    <p class="small">A WinSight account already uses <b>${esc(email)}</b>. Enter its WinSight password once
+      to connect your Google account. After that, Sign in with Google is enough.</p>
+    <form id="gf">
+      <label>WinSight password <input name="password" type="password" required autocomplete="current-password"></label>
+      <div class="row"><button type="button" id="gcancel">Cancel</button>
+        <button class="primary" id="gconnect">Connect</button></div>
+    </form></div>`;
+  m.hidden = false;
+  const close = () => { m.hidden = true; m.innerHTML = ""; m.onclick = null; };
+  m.onclick = (e) => { if (e.target === m) close(); };
+  $("#gcancel").addEventListener("click", close);
+  $("#gf input").focus();
+  $("#gf").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("#gconnect").disabled = true;
+    if (await googleSignIn(idToken, new FormData(e.target).get("password"))) close();
+    else if ($("#gconnect")) $("#gconnect").disabled = false; // wrong password: try again
+  });
+}
 
 // ---------------------------------------------------------------- devices --
 async function viewDevices() {
@@ -540,6 +624,11 @@ async function viewSettings() {
           (the app is not on the Play Store), then tap <b>Install</b>.</li>
       </ol>
       ${isAndroid() ? "" : '<p class="small muted">Open this page on your Android phone to download it there.</p>'}
+    </div>` : ""}
+    ${cfg.google_client_id ? `<div class="card"><h2>Account</h2>
+      <p class="small">Logged in as <b>${esc(me.email)}</b></p>
+      <p class="small">${me.google ? `Sign in with Google: connected (${esc(me.google)})`
+        : "Sign in with Google: not connected. To connect it, log out and choose <b>Sign in with Google</b>."}</p>
     </div>` : ""}`;
   const pushBox = $("#push");
   pushBox.checked = !!(await pushSubscription());

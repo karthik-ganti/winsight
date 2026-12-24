@@ -187,6 +187,7 @@ the response to its heartbeat.
 | FR-W7 | Show the site of browser tab processes (when the extension is linked) and offer "Close tab" and "Discard tab" for one tab of that process. |
 | FR-W9 | On Android phones, offer the Android app in a dismissible banner (hidden for 30 days after dismissing) and under Settings, when the server hosts it. |
 | FR-W10 | Show the busiest programs by plain name with their process count and totals (individual processes on request); mark programs WinSight may not change as "Windows" or "Admin only" with the reason, without an Act / Take action button. |
+| FR-W11 | Log in or create an account with Google's own "Sign in with Google" button when the server has Google sign-in set up (Google's script is loaded only on those pages); the server check of FR-S9 applies, so an existing account's password is asked once to connect it; Settings shows whether Google is connected. |
 
 ### 3.6 Android app
 
@@ -211,7 +212,7 @@ the response to its heartbeat.
 | NFR-4 | Prediction quality | Early warning PR-AUC clearly above the threshold-rule baseline; median lead time ≥ 30 s; ≤ 2 false alarms per hour | 9 machines, 253 sessions, 108 degradation onsets: PR-AUC 0.54 (XGBoost) vs 0.38 (threshold rule). Deployed hybrid (no training) 56/108 onsets, 22 s median lead (memory leaks 7/8 at 41 s), 1.1 false alarms/h; static 90% rule 54/108, 18 s, 1.2/h. XGBoost 69/108, 38 s, 1.9/h when the machine is in training, but 54/108 on machines left out of training (laptop 1: 8/43, hybrid 19/43) (partly met: hybrid lead time below 30 s) |
 | NFR-5 | Diagnosis quality | Root-cause macro-F1 ≥ 0.80 on unseen sessions; conformal coverage ≥ 90% | 253 sessions, 9 machines: 0.984 (XGBoost, session-grouped); LAC coverage 89.7% ± 2.1%, every single-cause answer correct; browser sessions (13 Dec): hidden mining tab 100%, heavy tab 99%. On a machine left out of training (normalised features, as deployed): 0.90-1.00 on 8 of 9 machines, 0.77 on laptop 1 (met on unseen sessions; across machines met on 8 of 9) |
 | NFR-6 | Explainability | Every incident carries its top contributing factors in plain language | done (SHAP top-6) |
-| NFR-7 | Security | Passwords bcrypt-hashed; agent requests HMAC-signed; commands Ed25519-signed, single-use, expiring; protected processes cannot be targeted | done; 42 automated tests (server API, Google sign-in, signing, action executor) |
+| NFR-7 | Security | Passwords bcrypt-hashed; agent requests HMAC-signed; commands Ed25519-signed, single-use, expiring; protected processes cannot be targeted | done; 43 automated tests (server API, Google sign-in, signing, action executor) |
 | NFR-8 | Privacy | Telemetry stays on the PC; only summaries (state, risk, cause, top processes) go to the cloud | done |
 | NFR-9 | Reliability | Agent keeps collecting when the server is unreachable and resends incidents later | done (outbox with retry) |
 | NFR-10 | Usability | Dashboard readable on a 360 px wide phone screen | done |
@@ -223,7 +224,7 @@ the response to its heartbeat.
 ## 5. External interfaces
 
 ### 5.1 User interfaces
-PWA pages: Login/Register, Devices, Device detail, Incidents, Incident detail (with action
+PWA pages: Login/Register (password or Google), Devices, Device detail, Incidents, Incident detail (with action
 dialog), Settings. Alerts in Telegram, e-mail and browser notifications.
 Desktop window (WinSight Dashboard, offline): Now, History, Incidents, Incident detail, action dialog.
 
@@ -232,7 +233,7 @@ Desktop window (WinSight Dashboard, offline): Now, History, Incidents, Incident 
 * Libraries: psutil, pywin32, pandas, scikit-learn, XGBoost, SHAP, PyTorch, FastAPI, SQLAlchemy,
   pywebview (desktop window on the WebView2 runtime).
 * Telegram Bot API, SMTP; Firebase Cloud Messaging and Google Sign-In (Android Credential Manager;
-  Google's public keys for checking ID tokens).
+  Google Identity Services on the website's login page; Google's public keys for checking ID tokens).
 
 ### 5.3 Communication interfaces
 HTTPS REST/JSON. Agent endpoints under `/api/agent/*` (enroll, heartbeat, incidents, command

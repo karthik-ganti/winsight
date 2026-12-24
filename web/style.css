@@ -56,6 +56,12 @@ label { display: grid; gap: 4px; font-weight: 600; font-size: 14px; }
 input, select { font: inherit; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line);
                 background: var(--bg); color: var(--text); }
 .auth { max-width: 380px; margin: 40px auto; }
+.auth > p { margin: 14px 0 0; }
+/* "Sign in with Google": an "or" line, then Google's own button (drawn by Google's script) */
+.google { display: grid; gap: 14px; justify-items: center; margin-top: 14px; }
+.or { display: flex; align-items: center; gap: 12px; width: 100%; color: var(--muted); font-size: 13px; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+#gbtn { min-height: 40px; }
 .factor { display: grid; grid-template-columns: 1fr 120px; gap: 10px; align-items: center; margin: 6px 0; }
 .factor .track { height: 10px; background: var(--line); border-radius: 5px; position: relative; }
 .factor .track i { position: absolute; top: 0; bottom: 0; border-radius: 5px; }

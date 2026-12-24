@@ -130,6 +130,17 @@ def test_server_without_google_setup_says_so(tmp_path):
     assert r.status_code == 401 and "not set up" in r.json()["detail"]
 
 
+def test_website_gets_the_web_client_id_from_the_server(tmp_path):
+    """The website's Google button needs the Web client id. It comes from the server's settings,
+    not from the public source code; with no id set up the website shows no Google button."""
+    on = Settings(data_dir=tmp_path / "on")
+    on.google_client_ids = [CLIENT, "android-only.apps.googleusercontent.com"]
+    assert TestClient(create_app(on)).get("/api/config").json()["google_client_id"] == CLIENT
+    off = Settings(data_dir=tmp_path / "off")
+    off.google_client_ids = []
+    assert TestClient(create_app(off)).get("/api/config").json()["google_client_id"] is None
+
+
 def test_client_ids_come_from_the_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("WINSIGHT_GOOGLE_CLIENT_IDS", " a.apps.googleusercontent.com , b.apps.googleusercontent.com,")
     assert Settings(data_dir=tmp_path).google_client_ids == ["a.apps.googleusercontent.com",
