@@ -460,3 +460,15 @@ def test_app_headline_for_an_uncertain_diagnosis():
     inc = NS(kind="slowdown", cause="cpu_runaway", confidence=0.97, uncertain=True)
     assert app_headline(NS(name="Laptop"), inc) == ("Slowdown detected on Laptop",
                                                     "Most likely: Runaway CPU process (97%), not certain")
+
+
+def test_browsers_check_the_dashboard_for_updates(tmp_path):
+    """Every dashboard file tells browsers to ask for a newer copy each time; without a rule they
+    kept an old app.js for hours after an update. Unchanged files get a short 304."""
+    client = TestClient(create_app(Settings(data_dir=tmp_path)))
+    for path in ["/", "/static/app.js", "/static/style.css", "/sw.js", "/manifest.webmanifest"]:
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", path
+    etag = client.get("/static/app.js").headers["etag"]
+    again = client.get("/static/app.js", headers={"If-None-Match": etag})
+    assert again.status_code == 304 and again.content == b""

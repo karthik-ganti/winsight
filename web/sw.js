@@ -1,10 +1,12 @@
 /* Service worker: caches the app shell so the dashboard opens instantly and works
    as an installed app; API calls always go to the network. */
-const CACHE = "winsight-v11";
+const CACHE = "winsight-v12";
 const SHELL = ["/", "/static/app.js", "/static/style.css", "/static/icon.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // "reload": straight from the server, never an old copy from the browser's own cache
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -18,8 +20,9 @@ self.addEventListener("fetch", (e) => {
   // installer is about 120 MB) always go straight to the network.
   if (e.request.method !== "GET" || url.origin !== self.location.origin
       || url.pathname.startsWith("/api/") || url.pathname.startsWith("/download/")) return;
-  // Network first, cache as fallback (keeps the shell fresh after updates).
-  e.respondWith(fetch(e.request).then((res) => {
+  // Network first, always asking the server for a newer copy ("no-cache"); the cache is the
+  // offline fallback. This keeps the shell fresh after updates.
+  e.respondWith(fetch(e.request, { cache: "no-cache" }).then((res) => {
     const copy = res.clone();
     caches.open(CACHE).then((c) => c.put(e.request, copy));
     return res;

@@ -20,6 +20,18 @@ from .security import LoginThrottle
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 log = logging.getLogger("winsight")
 
+# The dashboard's own files: browsers must ask for a newer copy every time (the answer is a short
+# 304 when nothing changed). Without a rule, browsers guess, and keep an old app.js for hours
+# after an update.
+NO_CACHE = {"Cache-Control": "no-cache"}
+
+
+class DashboardFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers.update(NO_CACHE)
+        return response
+
 
 def load_signing_key(settings: Settings):
     path = settings.signing_key_path
@@ -82,19 +94,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No app version published")
 
     if WEB_DIR.exists():
-        app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+        app.mount("/static", DashboardFiles(directory=WEB_DIR), name="static")
 
         @app.get("/", include_in_schema=False)
         def index():
-            return FileResponse(WEB_DIR / "index.html")
+            return FileResponse(WEB_DIR / "index.html", headers=NO_CACHE)
 
         @app.get("/sw.js", include_in_schema=False)
         def service_worker():  # must be served from the root scope
-            return FileResponse(WEB_DIR / "sw.js", media_type="application/javascript")
+            return FileResponse(WEB_DIR / "sw.js", media_type="application/javascript", headers=NO_CACHE)
 
         @app.get("/manifest.webmanifest", include_in_schema=False)
         def manifest():
-            return FileResponse(WEB_DIR / "manifest.webmanifest", media_type="application/manifest+json")
+            return FileResponse(WEB_DIR / "manifest.webmanifest", media_type="application/manifest+json",
+                                headers=NO_CACHE)
 
     return app
 
