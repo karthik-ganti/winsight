@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#1f5fbf">
+  <meta name="theme-color" content="#f4f6fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b1017" media="(prefers-color-scheme: dark)">
   <meta name="description" content="WinSight - explainable Windows performance monitoring">
   <title>WinSight</title>
   <link rel="manifest" href="/manifest.webmanifest">
@@ -13,23 +14,26 @@
 </head>
 <body>
   <header class="topbar">
-    <a href="#/" class="brand"><img src="/static/icon.svg" alt="" width="26" height="26"> WinSight</a>
-    <nav id="nav" hidden>
-      <a href="#/">Devices</a>
-      <a href="#/incidents">Incidents</a>
-      <a href="#/settings">Settings</a>
-      <button id="logout" class="link">Log out</button>
+    <a href="#/" class="brand"><img src="/static/icon.svg" alt="" width="28" height="28"> WinSight</a>
+    <nav id="nav" hidden aria-label="Main">
+      <a href="#/" data-tab="devices" data-icon="laptop"><span>Devices</span></a>
+      <a href="#/incidents" data-tab="incidents" data-icon="bell"><span>Incidents</span><b class="badge" id="badge" hidden></b></a>
+      <a href="#/settings" data-tab="settings" data-icon="sliders"><span>Settings</span></a>
     </nav>
+    <div class="top-actions" id="account" hidden>
+      <button id="logout" class="quiet sm" title="Log out" data-icon="logout"><span>Log out</span></button>
+    </div>
   </header>
   <div id="appbanner" class="appbanner" hidden role="region" aria-label="Android app">
-    <img src="/static/icon.svg" alt="" width="34" height="34">
+    <img src="/static/icon.svg" alt="" width="36" height="36">
     <div><b>WinSight for Android</b><span class="small muted">Instant alerts and remote actions in an app</span></div>
-    <a class="btn primary" id="appget" href="/download/app" download>Get the app</a>
+    <a class="btn primary sm" id="appget" href="/download/app" download>Get the app</a>
     <button class="link" id="appclose" aria-label="Dismiss">✕</button>
   </div>
   <main id="view" aria-live="polite"></main>
   <div id="modal" class="modal" hidden></div>
-  <div id="toast" class="toast" hidden></div>
+  <div id="toast" class="toast" hidden role="status"></div>
+  <script src="/static/ui.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

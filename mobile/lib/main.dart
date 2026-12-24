@@ -36,13 +36,6 @@ Future<void> main() async {
   if (Api.instance.signedIn) await Push.register();
 }
 
-ThemeData _theme(Brightness b) => ThemeData(
-  colorScheme: ColorScheme.fromSeed(seedColor: brand, brightness: b),
-  useMaterial3: true,
-  cardTheme: const CardThemeData(elevation: 0.5),
-  inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
-);
-
 class WinSightApp extends StatefulWidget {
   const WinSightApp({super.key});
   @override
@@ -63,6 +56,7 @@ class _WinSightAppState extends State<WinSightApp> {
     await Push.unregister();
     await Api.instance.logout();
     await GoogleAuth.instance.signOut(); // the next Google sign-in shows the account picker again
+    openIncidents.value = 0;
     if (mounted) setState(() {});
   }
 
@@ -73,8 +67,8 @@ class _WinSightAppState extends State<WinSightApp> {
       navigatorKey: navigatorKey,
       scaffoldMessengerKey: messengerKey,
       debugShowCheckedModeBanner: false,
-      theme: _theme(Brightness.light),
-      darkTheme: _theme(Brightness.dark),
+      theme: winsightTheme(Brightness.light),
+      darkTheme: winsightTheme(Brightness.dark),
       home: Api.instance.signedIn
           ? HomeScreen(onSignOut: _signOut)
           : LoginScreen(
@@ -96,10 +90,10 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
-  static const _titles = ['Devices', 'Incidents', 'Settings'];
 
   @override
   Widget build(BuildContext context) {
+    final k = Tokens.of(context);
     final tabs = [
       DevicesTab(onAddDevice: () => setState(() => _tab = 2)),
       const IncidentsTab(),
@@ -107,31 +101,48 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 16,
         title: Row(
-          children: [Image.asset('assets/icon.png', height: 26), const SizedBox(width: 10), Text(_titles[_tab])],
+          children: [
+            Image.asset('assets/icon.png', height: 32),
+            const SizedBox(width: 10),
+            const Text('WinSight', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 21, letterSpacing: -.3)),
+          ],
         ),
       ),
       body: tabs[_tab],
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.computer_outlined),
-            selectedIcon: Icon(Icons.computer),
-            label: 'Devices',
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: k.line))),
+        child: ValueListenableBuilder<int>(
+          valueListenable: openIncidents,
+          builder: (context, open, _) => NavigationBar(
+            selectedIndex: _tab,
+            onDestinationSelected: (i) => setState(() => _tab = i),
+            destinations: [
+              const NavigationDestination(
+                icon: Icon(Icons.laptop_outlined),
+                selectedIcon: Icon(Icons.laptop_rounded),
+                label: 'Devices',
+              ),
+              NavigationDestination(
+                icon: Badge(
+                  isLabelVisible: open > 0,
+                  label: Text('$open'),
+                  backgroundColor: k.tone(Tone.bad).$3,
+                  child: const Icon(Icons.notifications_none_rounded),
+                ),
+                selectedIcon: Badge(
+                  isLabelVisible: open > 0,
+                  label: Text('$open'),
+                  backgroundColor: k.tone(Tone.bad).$3,
+                  child: const Icon(Icons.notifications_rounded),
+                ),
+                label: 'Incidents',
+              ),
+              const NavigationDestination(icon: Icon(Icons.tune_rounded), label: 'Settings'),
+            ],
           ),
-          NavigationDestination(
-            icon: Icon(Icons.notifications_outlined),
-            selectedIcon: Icon(Icons.notifications),
-            label: 'Incidents',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
-            label: 'Settings',
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -76,126 +76,178 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
+    final k = Tokens.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Form(
-                key: _form,
-                child: AutofillGroup(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Image.asset('assets/icon.png', height: 64),
-                      const SizedBox(height: 12),
-                      Text(
-                        'WinSight',
-                        textAlign: TextAlign.center,
-                        style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
-                      ),
-                      Text(
-                        'Explainable alerts for your Windows PCs',
-                        textAlign: TextAlign.center,
-                        style: muted(context),
-                      ),
-                      const SizedBox(height: 28),
-                      if (_register) ...[
-                        TextFormField(
-                          controller: _name,
-                          decoration: const InputDecoration(labelText: 'Name'),
-                          autofillHints: const [AutofillHints.name],
-                          textInputAction: TextInputAction.next,
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      TextFormField(
-                        controller: _email,
-                        decoration: const InputDecoration(labelText: 'Email'),
-                        keyboardType: TextInputType.emailAddress,
-                        autofillHints: const [AutofillHints.email],
-                        textInputAction: TextInputAction.next,
-                        validator: (v) => (v ?? '').contains('@') ? null : 'Enter your email',
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _password,
-                        obscureText: _hide,
-                        decoration: InputDecoration(
-                          labelText: 'Password',
-                          suffixIcon: IconButton(
-                            icon: Icon(_hide ? Icons.visibility : Icons.visibility_off),
-                            tooltip: _hide ? 'Show password' : 'Hide password',
-                            onPressed: () => setState(() => _hide = !_hide),
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [k.brandSoft, k.bg],
+            stops: const [0, .55],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Form(
+                  key: _form,
+                  child: AutofillGroup(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(18),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF1F5FBF).withValues(alpha: dark ? .35 : .45),
+                                  blurRadius: 30,
+                                  offset: const Offset(0, 12),
+                                  spreadRadius: -10,
+                                ),
+                              ],
+                            ),
+                            child: Image.asset('assets/icon.png', height: 60),
                           ),
                         ),
-                        autofillHints: [_register ? AutofillHints.newPassword : AutofillHints.password],
-                        onFieldSubmitted: (_) => _submit(),
-                        validator: (v) => (v ?? '').length >= 8 ? null : 'At least 8 characters',
-                      ),
-                      const SizedBox(height: 12),
-                      if (_showServer)
-                        TextFormField(
-                          controller: _server,
-                          decoration: const InputDecoration(
-                            labelText: 'Server address',
-                            hintText: 'https://your-winsight-server',
-                          ),
-                          keyboardType: TextInputType.url,
-                          // Api.login checks the scheme (https only, except a local server in debug builds).
-                          validator: (v) =>
-                              (v ?? '').trim().length > 8 ? null : 'The address of your WinSight server (https://...)',
-                        )
-                      else
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton(
-                            onPressed: () => setState(() => _showServer = true),
-                            child: Text(
-                              'Server: ${Uri.tryParse(Api.instance.server)?.host ?? Api.instance.server}',
-                              style: muted(context),
+                        const SizedBox(height: 14),
+                        Text(
+                          'WinSight',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -.5, color: k.text),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Explainable alerts for your Windows PCs',
+                          textAlign: TextAlign.center,
+                          style: muted(context, 15),
+                        ),
+                        const SizedBox(height: 24),
+                        Card(
+                          elevation: 0,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  _register ? 'Create your account' : 'Welcome back',
+                                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: k.text),
+                                ),
+                                const SizedBox(height: 18),
+                                if (_register) ...[
+                                  TextFormField(
+                                    controller: _name,
+                                    decoration: const InputDecoration(labelText: 'Name'),
+                                    autofillHints: const [AutofillHints.name],
+                                    textInputAction: TextInputAction.next,
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
+                                TextFormField(
+                                  controller: _email,
+                                  decoration: const InputDecoration(labelText: 'Email'),
+                                  keyboardType: TextInputType.emailAddress,
+                                  autofillHints: const [AutofillHints.email],
+                                  textInputAction: TextInputAction.next,
+                                  validator: (v) => (v ?? '').contains('@') ? null : 'Enter your email',
+                                ),
+                                const SizedBox(height: 12),
+                                TextFormField(
+                                  controller: _password,
+                                  obscureText: _hide,
+                                  decoration: InputDecoration(
+                                    labelText: 'Password',
+                                    suffixIcon: IconButton(
+                                      icon: Icon(_hide ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                                      tooltip: _hide ? 'Show password' : 'Hide password',
+                                      onPressed: () => setState(() => _hide = !_hide),
+                                    ),
+                                  ),
+                                  autofillHints: [_register ? AutofillHints.newPassword : AutofillHints.password],
+                                  onFieldSubmitted: (_) => _submit(),
+                                  validator: (v) => (v ?? '').length >= 8 ? null : 'At least 8 characters',
+                                ),
+                                const SizedBox(height: 8),
+                                if (_showServer)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: TextFormField(
+                                      controller: _server,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Server address',
+                                        hintText: 'https://your-winsight-server',
+                                      ),
+                                      keyboardType: TextInputType.url,
+                                      // Api.login checks the scheme (https only, except a local server in debug builds).
+                                      validator: (v) => (v ?? '').trim().length > 8
+                                          ? null
+                                          : 'The address of your WinSight server (https://...)',
+                                    ),
+                                  )
+                                else
+                                  Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: k.muted,
+                                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                                      ),
+                                      icon: const Icon(Icons.dns_outlined, size: 16),
+                                      onPressed: () => setState(() => _showServer = true),
+                                      label: Text(
+                                        'Server: ${Uri.tryParse(Api.instance.server)?.host ?? Api.instance.server}',
+                                        style: muted(context),
+                                      ),
+                                    ),
+                                  ),
+                                const SizedBox(height: 14),
+                                FilledButton(
+                                  onPressed: _busy ? null : _submit,
+                                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                                  child: _busy
+                                      ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                                      : Text(_register ? 'Create account' : 'Sign in'),
+                                ),
+                                const SizedBox(height: 16),
+                                Row(
+                                  children: [
+                                    const Expanded(child: Divider()),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                                      child: Text('or', style: muted(context)),
+                                    ),
+                                    const Expanded(child: Divider()),
+                                  ],
+                                ),
+                                const SizedBox(height: 16),
+                                GoogleButton(
+                                  label: _register ? 'Sign up with Google' : 'Sign in with Google',
+                                  onPressed: _busy ? null : _google,
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                      const SizedBox(height: 20),
-                      FilledButton(
-                        onPressed: _busy ? null : _submit,
-                        style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
-                        child: _busy
-                            ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                            : Text(_register ? 'Create account' : 'Sign in'),
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          const Expanded(child: Divider()),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Text('or', style: muted(context)),
-                          ),
-                          const Expanded(child: Divider()),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      GoogleButton(
-                        label: _register ? 'Sign up with Google' : 'Sign in with Google',
-                        onPressed: _busy ? null : _google,
-                      ),
-                      const SizedBox(height: 8),
-                      TextButton(
-                        onPressed: () => setState(() => _register = !_register),
-                        child: Text(_register ? 'Have an account? Sign in' : 'New here? Create an account'),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'You stay signed in on this phone for 30 days. Use the same account as the website.',
-                        textAlign: TextAlign.center,
-                        style: muted(context),
-                      ),
-                    ],
+                        const SizedBox(height: 12),
+                        TextButton(
+                          onPressed: () => setState(() => _register = !_register),
+                          child: Text(_register ? 'Have an account? Sign in' : 'New here? Create an account'),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'You stay signed in on this phone for 30 days. Use the same account as the website.',
+                          textAlign: TextAlign.center,
+                          style: muted(context),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -223,7 +275,10 @@ class GoogleButton extends StatelessWidget {
         foregroundColor: dark ? const Color(0xFFE3E3E3) : const Color(0xFF1F1F1F),
         side: BorderSide(color: dark ? const Color(0xFF8E918F) : const Color(0xFF747775)),
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-        // The default label style (14 sp, medium) is already the one Google's guidelines ask for.
+        minimumSize: const Size.fromHeight(50),
+        shape: const StadiumBorder(),
+        textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
+        // Google's guidelines: its logo, 14 sp medium label, pill shape is allowed.
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,

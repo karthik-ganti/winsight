@@ -113,7 +113,11 @@ class LocalData:
         step = max(1, len(sys_rows) // points)
         return {"since": since, "now": time.time(), "system": sys_rows[::step],
                 "risk": risk_rows[::max(1, len(risk_rows) // points)],
-                "incidents": [{k: i.get(k) for k in ("agent_incident_id", "kind", "status", "started_at", "ended_at")}
+                "incidents": [{**{k: i.get(k) for k in ("agent_incident_id", "kind", "status", "started_at", "ended_at",
+                                                     "cause", "uncertain")},
+                               # enough evidence to name the cause ("High CPU use: chrome.exe")
+                               "evidence": {k: v for k, v in (i.get("evidence") or {}).items()
+                                            if k in ("attribution", "top_process")}}
                               for i in self.incidents(200) if (i.get("ended_at") or time.time()) >= since]}
 
     # ------------------------------------------------------------ incidents --

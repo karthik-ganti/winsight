@@ -1,29 +1,8 @@
 /* Additions to web/style.css for the desktop (offline) dashboard. */
-main { max-width: 1100px; }
-#banner { padding: 10px 16px; background: var(--warn); color: #fff; font-weight: 600; }
-#banner .row { max-width: 1100px; margin: 0 auto; }
-#banner button { background: #fff; color: var(--text); border-color: #fff; }
-.metrics.six { grid-template-columns: repeat(6, 1fr); }
-.metric.ok b { color: var(--ok); } .metric.warning b { color: var(--warn); } .metric.incident b { color: var(--bad); }
-.pill.predicted, .pill.warning { background: var(--warn); }
-.pill.off { background: var(--off); }
-.cols { display: grid; gap: 14px; grid-template-columns: 3fr 2fr; }
-.cols > .card { margin-bottom: 0; }
-.chart { width: 100%; height: 240px; display: block; }
-.chart .grid line { stroke: var(--line); stroke-width: 1; }
-.chart path { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; }
-.chart rect.band { fill: var(--bad); opacity: .13; }
-.chart line.cursor { stroke: var(--muted); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.chart-wrap { position: relative; }
-.chart-tip { position: absolute; top: 4px; pointer-events: none; background: var(--card); border: 1px solid var(--line);
-             border-radius: 8px; padding: 6px 8px; font-size: 12px; box-shadow: var(--shadow); white-space: nowrap; }
-.axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 2px; }
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.seg button { border: 0; border-radius: 0; padding: 6px 12px; }
-.seg button.on { background: var(--brand); color: #fff; }
-.factor { grid-template-columns: 1fr 280px; }
-tr.click { cursor: pointer; } tr.click:hover td { background: var(--bg); }
-@media (max-width: 860px) {
-  .cols { grid-template-columns: 1fr; }
-  .metrics.six { grid-template-columns: repeat(3, 1fr); }
-}
+main { max-width: 1120px; }
+#banner { padding: 10px 18px; background: var(--warn-soft); color: var(--warn); font-weight: 600;
+          border-bottom: 1px solid color-mix(in srgb, var(--warn-dot) 35%, transparent); }
+#banner .row { max-width: 1120px; margin: 0 auto; }
+#banner .row > span { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.chart-wide svg { min-height: 0; }
+@media (max-width: 720px) { .top-actions .chip { display: none; } }

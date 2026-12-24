@@ -227,6 +227,14 @@ the response to its heartbeat.
 PWA pages: Login/Register (password or Google), Devices, Device detail, Incidents, Incident detail (with action
 dialog), Settings. Alerts in Telegram, e-mail and browser notifications.
 Desktop window (WinSight Dashboard, offline): Now, History, Incidents, Incident detail, action dialog.
+Android app: Login, Devices, Device detail, Incidents, Incident detail (with action sheet), Settings.
+
+All three share one look (website, desktop window and app 1.2.0): white cards on a soft background, an
+automatic dark mode, one brand blue, and colour only for status, always next to a word. Each PC opens with a
+plain-language status line (for example "May slow down soon: memory is filling up"), programs are shown as usage
+bars, and an incident reads as four steps: what happened, why WinSight thinks so (the SHAP chart), what is
+involved, and what you can do. Charts name each line at its end and give exact values on hover or touch. On a
+phone, the website and the app switch pages with tabs at the bottom.
 
 ### 5.2 Software interfaces
 * Windows: PDH, Event Log (`EvtQuery`), Win32 (foreground window, idle time, memory status).

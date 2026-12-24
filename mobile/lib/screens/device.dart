@@ -1,11 +1,12 @@
-// One PC: live metrics, chart, busiest processes (with actions), network, paused programs,
-// recent incidents and the history of remote actions.
+// One PC: how it is doing in one line, live bars and the last hour, the busiest programs (with
+// actions), paused programs, network, recent incidents and the remote actions taken.
 import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../labels.dart';
 import '../widgets.dart';
 import 'action.dart';
+import 'incident.dart';
 import 'incidents.dart';
 
 class DeviceScreen extends StatelessWidget {
@@ -22,135 +23,195 @@ class DeviceScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Device')),
+      appBar: AppBar(),
       body: Loader<List<dynamic>>(
         load: _load,
         every: const Duration(seconds: 10),
         builder: (context, r, reload) {
+          final k = Tokens.of(context);
           final d = asMap(r[0]);
-          final snaps = asList(r[1]);
-          final incs = asList(r[2]);
+          final snaps = asList(r[1]).map(asMap).toList();
+          final incs = asList(r[2]).map(asMap).toList();
           final cmds = asList(r[3]);
           final s = asMap(d['status']);
           final procs = asList(s['top_processes']).map(asMap).toList();
           final progs = asList(s['programs']).map(asMap).toList();
           final paused = asList(s['suspended']).map(asMap).toList();
           final talkers = asList(s['top_network']).map(asMap).toList();
+          Json? open;
+          for (final i in incs) {
+            if (i['status'] == 'open' || i['status'] == 'acknowledged') {
+              open = i;
+              break;
+            }
+          }
+          final online = d['online'] != false;
+          final h = health(
+            state: d['state'] as String?,
+            online: d['online'] as bool?,
+            risk: d['risk'],
+            programs: progs,
+            incident: open,
+            lastSeen: d['last_seen'],
+          );
+          final now = DateTime.now().millisecondsSinceEpoch / 1000;
+          final t1 = online || snaps.isEmpty ? now : (asNum(snaps.last['ts']) ?? now);
 
           Future<void> act(Json p, [String? preset]) async {
             if (await showActionSheet(context, deviceId: id, proc: p, preset: preset)) await reload();
           }
 
+          final risk = asNum(d['risk']);
           return ListView(
-            padding: const EdgeInsets.only(bottom: 32),
+            padding: page,
             children: [
-              Section(
-                children: [
-                  Row(
+              PageHead('${d['name']}', trailing: ToneChip(h.chip, h.tone)),
+              Card(
+                margin: const EdgeInsets.only(bottom: 14),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Text(
-                          '${d['name']}',
-                          style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      Pill(d['state'] as String?),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${d['hostname']} · ${d['os']} · agent ${d['agent_version']} · seen ${ago(d['last_seen'])}',
-                    style: muted(context),
-                  ),
-                  const SizedBox(height: 10),
-                  MetricGrid([
-                    Metric(pct(s['cpu_pct']), 'CPU'),
-                    Metric(pct(s['mem_pct']), 'Memory'),
-                    Metric(pct(s['commit_pct']), 'Commit'),
-                    Metric(pct01(d['risk']), 'Slowdown risk'),
-                  ]),
-                  const SizedBox(height: 12),
-                  Sparkline(snaps),
-                ],
-              ),
-              if (progs.isNotEmpty)
-                Section(
-                  title: 'Busiest programs',
-                  children: [
-                    for (final g in progs)
-                      _ProgramRow(g, trailing: canAct(g) ? TextButton(onPressed: () => act(g), child: const Text('Act')) : null),
-                    if (progs.any((g) => !canAct(g)))
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(adminNote, style: muted(context)),
-                      ),
-                    Theme(
-                      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                      child: ExpansionTile(
-                        title: const Text('Individual processes', style: TextStyle(fontSize: 14)),
-                        tilePadding: EdgeInsets.zero,
-                        childrenPadding: EdgeInsets.zero,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (final p in procs)
-                            _ProcRow(
-                              p,
-                              trailing: canAct(p) ? TextButton(onPressed: () => act(p), child: const Text('Act')) : null,
+                          ToneTile(iconFor(h.icon), tone: h.tone),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  h.title,
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -.3,
+                                    height: 1.25,
+                                    color: k.text,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(h.text, style: muted(context, 14)),
+                                if (open != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 6),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(6),
+                                      onTap: () async {
+                                        await Navigator.of(context).push(
+                                          MaterialPageRoute(builder: (_) => IncidentScreen(open!['id'] as String)),
+                                        );
+                                        await reload();
+                                      },
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            'See why',
+                                            style: TextStyle(color: k.brand, fontWeight: FontWeight.w700, fontSize: 14),
+                                          ),
+                                          Icon(Icons.chevron_right_rounded, size: 18, color: k.brand),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
+                          ),
                         ],
                       ),
-                    ),
-                  ],
-                )
-              else
-                Section(
-                  title: 'Busiest processes',
-                  children: [
-                    if (procs.isEmpty) Text('No data yet.', style: muted(context)),
-                    for (final p in procs)
-                      _ProcRow(
-                        p,
-                        trailing: canAct(p) ? TextButton(onPressed: () => act(p), child: const Text('Act')) : null,
-                      ),
-                  ],
-                ),
-              if (s['net_sent_bps'] != null || s['net_recv_bps'] != null || talkers.isNotEmpty)
-                Section(
-                  title: 'Network',
-                  children: [
-                    MetricGrid([
-                      Metric(rate(s['net_sent_bps']), 'Upload'),
-                      Metric(rate(s['net_recv_bps']), 'Download'),
-                    ]),
-                    for (final t in talkers)
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text('${t['name']}'),
-                        subtitle: Text(
-                          'PID ${t['pid']} · ${t['remote_ips_60s']} addresses/min'
-                          '${(t['half_open'] as num? ?? 0) > 0 ? ' (${t['half_open']} unanswered)' : ''}',
+                      const SizedBox(height: 16),
+                      Meters([
+                        ('CPU', asNum(s['cpu_pct']), null),
+                        ('Memory', asNum(s['mem_pct']), null),
+                        ('Commit', asNum(s['commit_pct']), null),
+                        ('Disk', asNum(s['disk_busy_pct']), null),
+                        ('Slowdown risk', risk == null ? null : risk * 100, h.tone),
+                      ]),
+                      const SizedBox(height: 18),
+                      if (snaps.length > 1)
+                        LineChart(
+                          t0: t1 - 3600,
+                          t1: t1,
+                          height: 150,
+                          axis: online ? const ['1 h ago', '30 min ago', 'now'] : [hm(t1 - 3600), hm(t1 - 1800), hm(t1)],
+                          label: 'CPU, memory and slowdown risk over the last hour',
+                          series: [
+                            ChartSeries('cpu_pct', 'CPU', k.cpu, snaps),
+                            ChartSeries('mem_pct', 'Memory', k.memory, snaps),
+                            ChartSeries('risk', 'Risk', k.risk, snaps, scale: 100),
+                          ],
+                        )
+                      else
+                        Text('The chart appears after a few heartbeats.', style: muted(context)),
+                      const SizedBox(height: 16),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.only(top: 12),
+                        decoration: BoxDecoration(border: Border(top: BorderSide(color: k.line))),
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(text: '${d['os'] ?? 'Windows'}  ·  ${d['hostname']}  ·  agent ${d['agent_version']}\n'),
+                              if (online) ...[liveSpan(context), const TextSpan(text: ' · ')],
+                              TextSpan(text: 'updated ${ago(d['last_seen'])}'),
+                            ],
+                          ),
+                          style: muted(context),
                         ),
-                        trailing: Text(rate(t['net_bps'])),
                       ),
-                    if (talkers.isNotEmpty)
-                      Text('Only counts leave this PC, never the addresses themselves.', style: muted(context)),
-                  ],
+                    ],
+                  ),
                 ),
+              ),
+              Section(
+                title: 'Busiest programs',
+                icon: Icons.insights_rounded,
+                children: [
+                  if (progs.isNotEmpty) ...[
+                    for (var n = 0; n < progs.length; n++)
+                      ProgramRow(progs[n], first: n == 0, onAct: () => act(progs[n])),
+                    if (progs.any((g) => !canAct(g))) Note(adminNote, icon: Icons.lock_outline_rounded),
+                    if (procs.isNotEmpty)
+                      ExpansionTile(
+                        title: Text(
+                          'Individual processes',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: k.text),
+                        ),
+                        children: [
+                          for (var n = 0; n < procs.length; n++)
+                            ProcRow(procs[n], first: n == 0, onAct: () => act(procs[n])),
+                        ],
+                      ),
+                  ] else if (procs.isEmpty)
+                    Text('No data yet.', style: muted(context, 14))
+                  else
+                    for (var n = 0; n < procs.length; n++) ProcRow(procs[n], first: n == 0, onAct: () => act(procs[n])),
+                ],
+              ),
               if (paused.isNotEmpty)
                 Section(
                   title: 'Paused by WinSight',
-                  subtitle: 'These programs are suspended. Resume them when the PC has recovered, or end them.',
+                  icon: Icons.pause_rounded,
+                  subtitle: 'Resume them when the PC has recovered, or end them.',
                   children: [
-                    for (final p in paused)
-                      _ProcRow(
-                        p,
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
+                    for (var n = 0; n < paused.length; n++)
+                      ProcRow(
+                        paused[n],
+                        first: n == 0,
+                        below: Wrap(
+                          spacing: 8,
                           children: [
-                            TextButton(onPressed: () => act(p, 'resume'), child: const Text('Resume')),
+                            OutlinedButton.icon(
+                              onPressed: () => act(paused[n], 'resume'),
+                              icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                              label: const Text('Resume'),
+                            ),
                             TextButton(
-                              onPressed: () => act(p, 'terminate'),
-                              style: TextButton.styleFrom(foregroundColor: const Color(0xFFC62F3A)),
+                              onPressed: () => act(paused[n], 'terminate'),
+                              style: TextButton.styleFrom(foregroundColor: k.tone(Tone.bad).$1),
                               child: const Text('End'),
                             ),
                           ],
@@ -158,17 +219,40 @@ class DeviceScreen extends StatelessWidget {
                       ),
                   ],
                 ),
+              if (s['net_sent_bps'] != null || s['net_recv_bps'] != null || talkers.isNotEmpty)
+                Section(
+                  title: 'Network',
+                  icon: Icons.wifi_rounded,
+                  children: [
+                    StatGrid([
+                      Stat('Upload', rate(s['net_sent_bps']), icon: Icons.north_rounded),
+                      Stat('Download', rate(s['net_recv_bps']), icon: Icons.south_rounded),
+                    ]),
+                    if (talkers.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      for (var n = 0; n < talkers.length; n++) _Talker(talkers[n], first: n == 0),
+                      const Note('Only counts leave this PC, never the addresses themselves.', icon: Icons.shield_outlined),
+                    ],
+                  ],
+                ),
               Section(
                 title: 'Recent incidents',
+                icon: Icons.notifications_none_rounded,
                 children: [
-                  if (incs.isEmpty) Text('None.', style: muted(context)),
-                  for (final i in incs) IncidentTile(asMap(i), onChanged: reload),
+                  if (incs.isEmpty) Text('None so far.', style: muted(context, 14)),
+                  for (final i in incs.take(5)) IncidentTile(i, onChanged: reload),
                 ],
               ),
-              Section(title: 'Remote actions', children: [CommandList(cmds)]),
+              if (cmds.isNotEmpty)
+                Section(
+                  title: 'Remote actions',
+                  icon: Icons.bolt_rounded,
+                  children: [CommandList(cmds.take(6).toList())],
+                ),
               Center(
                 child: TextButton.icon(
-                  icon: const Icon(Icons.delete_outline),
+                  style: TextButton.styleFrom(foregroundColor: k.tone(Tone.bad).$1),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 20),
                   label: const Text('Remove this device'),
                   onPressed: () => _remove(context, d),
                 ),
@@ -188,7 +272,11 @@ class DeviceScreen extends StatelessWidget {
         content: const Text('The agent will stop reporting to this account.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remove')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Tokens.of(c).tone(Tone.bad).$3),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Remove'),
+          ),
         ],
       ),
     );
@@ -202,120 +290,46 @@ class DeviceScreen extends StatelessWidget {
   }
 }
 
-/// One program (all its processes together): the name people know, what it is, file name, count, totals.
-class _ProgramRow extends StatelessWidget {
-  const _ProgramRow(this.g, {this.trailing});
-  final Json g;
-  final Widget? trailing;
+/// A program talking to the network: how many addresses a minute, and how fast.
+class _Talker extends StatelessWidget {
+  const _Talker(this.t, {this.first = false});
+  final Json t;
+  final bool first;
 
   @override
   Widget build(BuildContext context) {
-    final count = (g['count'] as num?) ?? 1;
-    return ListTile(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      title: Wrap(
-        spacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
+    final k = Tokens.of(context);
+    final half = (t['half_open'] as num?) ?? 0;
+    return Container(
+      decoration: BoxDecoration(border: first ? null : Border(top: BorderSide(color: k.line))),
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
         children: [
-          Text(progName(g), style: const TextStyle(fontWeight: FontWeight.w600)),
-          if (!canAct(g)) LockChip(lockLabel(g), note: '${g['note'] ?? adminNote}'),
-        ],
-      ),
-      subtitle: Text(
-        [
-          if (about(g).isNotEmpty) about(g),
-          [
-            '${g['name']}${count > 1 ? ' · $count processes' : ''}',
-            'CPU ${pct(g['total_cpu_pct'] ?? g['cpu_pct'])}',
-            mem(g['total_private_mb'] ?? g['private_mb']),
-          ].join(' · '),
-        ].join('\n'),
-      ),
-      trailing: trailing,
-    );
-  }
-}
-
-class _ProcRow extends StatelessWidget {
-  const _ProcRow(this.p, {this.trailing});
-  final Json p;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final role = [
-      if (p['role_label'] != null) '${p['role_label']}',
-      if (p['tab_label'] != null) '${p['tab_label']}',
-    ].join(': ');
-    return ListTile(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      title: Wrap(
-        spacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text(progName(p), overflow: TextOverflow.ellipsis),
-          if (!canAct(p)) LockChip(lockLabel(p), note: '${p['note'] ?? adminNote}'),
-        ],
-      ),
-      subtitle: Text(
-        [
-          if (exeName(p).isNotEmpty) exeName(p),
-          'PID ${p['pid']}',
-          if (((p['count'] as num?) ?? 1) > 1) '${p['count']} processes',
-          if (p['cpu_pct'] is num) 'CPU ${pct(p['cpu_pct'])}',
-          if (p['private_mb'] is num) mem(p['private_mb']),
-          if (role.isNotEmpty) role,
-        ].join(' · '),
-      ),
-      trailing: trailing,
-    );
-  }
-}
-
-/// History of remote actions and whether the PC recovered afterwards.
-class CommandList extends StatelessWidget {
-  const CommandList(this.cmds, {super.key});
-  final List<dynamic> cmds;
-
-  @override
-  Widget build(BuildContext context) {
-    if (cmds.isEmpty) return Text('No actions yet.', style: muted(context));
-    return Column(
-      children: [
-        for (final c in cmds.map(asMap))
-          ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(_icon(c['status'] as String?), color: _color(c['status'] as String?)),
-            title: Text(
-              '${actions[c['action']]?.split(' (').first ?? c['action']}: ${asMap(c['target'])['name']} '
-              '(${asMap(c['target'])['pid']})${asMap(c['target'])['site'] != null ? ' · ${asMap(c['target'])['site']}' : ''}',
-            ),
-            subtitle: Text(
-              [
-                '${c['status']}',
-                if ((asMap(c['result'])['detail'] ?? '') != '') '${asMap(c['result'])['detail']}',
-                if (asMap(c['result'])['recovered'] == true) 'recovered',
-                if (asMap(c['result'])['recovered'] == false) 'not recovered yet',
-                ago(c['created_at']),
-              ].join(' · '),
+          Avatar(t),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  progName(t),
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: k.text),
+                ),
+                Text(
+                  '${plural((t['remote_ips_60s'] as num?) ?? 0, 'address', 'addresses')} a minute'
+                  '${half > 0 ? ' · $half unanswered' : ''}',
+                  style: muted(context),
+                ),
+              ],
             ),
           ),
-      ],
+          const SizedBox(width: 8),
+          Text(
+            rate(t['net_bps']),
+            style: TextStyle(fontWeight: FontWeight.w700, color: k.text),
+          ),
+        ],
+      ),
     );
   }
-
-  static IconData _icon(String? s) => switch (s) {
-    'succeeded' => Icons.check_circle,
-    'failed' || 'rejected' => Icons.error,
-    'expired' => Icons.timer_off,
-    _ => Icons.schedule,
-  };
-  static Color _color(String? s) => switch (s) {
-    'succeeded' => const Color(0xFF1B8A5A),
-    'failed' || 'rejected' => const Color(0xFFC62F3A),
-    _ => const Color(0xFF8A94A6),
-  };
 }

@@ -24,6 +24,7 @@ from desktop.data import LocalData
 log = logging.getLogger("desktop")
 UI_DIR = paths.RESOURCE_DIR / "desktop" / "ui"
 STYLE = paths.RESOURCE_DIR / "web" / "style.css"
+SHARED_UI = paths.RESOURCE_DIR / "web" / "ui.js"  # labels and building blocks shared with the website
 LOCAL_ACTIONS = ("suspend", "resume", "lower_priority", "terminate", "close_tab", "discard_tab")
 
 
@@ -36,10 +37,10 @@ def default_data_dir() -> Path:
 
 
 def build_page(start: str = "") -> str:
-    """index.html with the shared stylesheet and the script inlined (one self-contained page)."""
+    """index.html with the shared stylesheet and scripts inlined (one self-contained page)."""
     html = (UI_DIR / "index.html").read_text(encoding="utf-8")
     style = STYLE.read_text(encoding="utf-8") + "\n" + (UI_DIR / "desktop.css").read_text(encoding="utf-8")
-    script = (UI_DIR / "app.js").read_text(encoding="utf-8")
+    script = SHARED_UI.read_text(encoding="utf-8") + "\n" + (UI_DIR / "app.js").read_text(encoding="utf-8")
     if start:  # open on a given page, e.g. "history" or "incident/<id>"
         script = f"location.hash = {json.dumps('#/' + start)};\n" + script
     return (html.replace("/*STYLE*/", style)

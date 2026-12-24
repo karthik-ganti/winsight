@@ -1,134 +1,11 @@
-/* WinSight dashboard - vanilla JS single-page app (hash routing, no build step). */
+/* WinSight dashboard - vanilla JS single-page app (hash routing, no build step).
+   Labels, formatting and the building blocks shared with the desktop app are in ui.js. */
 "use strict";
 
-const $ = (sel) => document.querySelector(sel);
 const view = $("#view");
 let pollTimer = null;
+let lastHash = null;
 let seenIncidents = new Set(JSON.parse(localStorage.getItem("seenIncidents") || "[]"));
-
-const CAUSES = {
-  cpu_runaway: "Runaway CPU process", memory_leak: "Memory leak / exhaustion",
-  disk_bottleneck: "Disk bottleneck", resource_leak: "Handle / thread leak",
-  app_crash: "Application crashes", normal_heavy: "Legitimate heavy workload",
-  suspicious: "Suspicious activity", normal: "No known fault pattern",
-  suspicious_upload: "Suspicious upload (data leaving the PC)", network_scan: "Network scan / worm-like",
-  network_flood: "Packet flood from the network",
-};
-const KINDS = {
-  predicted: "Slowdown predicted", slowdown: "Slowdown", exhaustion: "Memory exhaustion",
-  failure: "Failures", suspicious: "Suspicious activity", network: "Unusual network activity",
-};
-const ACTIONS = {
-  suspend: "Suspend (pause) the process", lower_priority: "Lower its priority",
-  resume: "Resume a suspended process", terminate: "End the process",
-  close_tab: "Close the browser tab", discard_tab: "Discard the tab (frees its memory, stays in the tab bar)",
-};
-const TAB_ACTIONS = ["close_tab", "discard_tab"];
-// Tabs the WinSight browser extension found in a process (main frames only: those can be closed).
-const mainTabs = (p) => (p?.tabs || []).filter((t) => t.frame !== "embedded" && t.tab_id != null);
-// Plain program names (agent >= 0.8.1): "Google Chrome" instead of chrome.exe, and which programs
-// WinSight may not change (part of Windows, or services with administrator rights).
-const progName = (p) => p?.display_name || p?.name || "?";
-const exeName = (p) => (p?.display_name && p.display_name.toLowerCase() !== String(p.name || "").toLowerCase()
-  .replace(/\.exe$/, "") ? p.name : "");
-const lockTag = (p) => (p?.can_act === false
-  ? ` <span class="lock" title="${esc(p.note || ADMIN_NOTE)}">${p.category === "windows" ? "Windows" : "Admin only"}</span>` : "");
-const ADMIN_NOTE = "Some programs are part of Windows or background services with administrator (SYSTEM) rights. "
-  + "WinSight runs without administrator rights on purpose, so it cannot pause or end them; it only reports them.";
-const mem = (mb) => (mb == null ? "-" : mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`);
-
-// ------------------------------------------------------------------ utils --
-// What caused an incident: the model's diagnosis or, when it sees no known fault pattern
-// ("normal"), the bottleneck resource and the processes the load came from.
-const RESOURCE = { cpu: "High CPU use", memory: "High memory use", disk: "Heavy disk use",
-  network: "Heavy network use" };
-const consumerLabel = (c) => c.tab ? `${c.tab.label} in ${c.name}`
-  : c.name + (c.services?.length ? ` (${c.services[0]})` : "") + (c.count > 1 ? ` ×${c.count}` : "");
-function causeText(i) {
-  if (i.cause !== "normal") return CAUSES[i.cause] || i.cause || "-";
-  const ev = i.evidence || {};
-  const at = ev.attribution;
-  if (at?.consumers?.length) return `${RESOURCE[at.resource] || "Load"}: ${at.consumers.map(consumerLabel).join(", ")}`;
-  return ev.top_process?.name ? `Busiest process: ${ev.top_process.name}` : CAUSES.normal;
-}
-const uncertainTag = (i) => (i.uncertain && i.cause !== "normal" ? ' <span class="small muted">(not certain)</span>' : "");
-function attributionCard(ev) {
-  const at = ev.attribution;
-  if (!at?.consumers?.length) return "";
-  const amount = (c) => at.resource === "memory" ? `${Math.round(c.private_mb)} MB`
-    : at.resource === "disk" || at.resource === "network" ? `${(c.value / 1048576).toFixed(1)} MB/s` : `CPU ${pct(c.cpu_pct)}`;
-  return `<div class="card"><h2>Where the load came from</h2>
-    <p class="small muted">This does not match a fault type WinSight was trained on, so it shows the
-      processes that used most of the ${at.resource === "cpu" ? "CPU" : at.resource} in the last minute.</p>
-    <ul class="recs">${at.consumers.map((c) => `<li><b>${esc(progName(c))}</b>${lockTag(c)}
-      <span class="small muted">${esc(c.name)}${c.count > 1 ? ` · ${c.count} processes` : ""}</span>
-      - ${esc(amount(c))}${c.what ? `<div class="small muted">${esc(c.what)}</div>` : ""}
-      ${c.services?.length ? `<div class="small muted">Windows services: ${esc(c.services.join(", "))}</div>` : ""}
-      ${c.tab ? `<div class="small">Mostly the browser tab <b>${esc(c.tab.label)}</b></div>` : ""}</li>`).join("")}</ul>
-  </div>`;
-}
-
-// Network (agent >= 0.8): upload/download, programs talking to the network, and network incidents.
-const rate = (bps) => (bps == null ? "-" : bps >= 1048576 ? `${(bps / 1048576).toFixed(1)} MB/s`
-  : `${Math.round(bps / 1024)} KB/s`);
-function networkCard(up, down, talkers) {
-  if (up == null && down == null && !(talkers || []).length) return "";
-  return `<div class="card"><h2>Network</h2>
-    <div class="metrics"><div class="metric"><b>${rate(up)}</b><span>Upload</span></div>
-      <div class="metric"><b>${rate(down)}</b><span>Download</span></div></div>
-    ${(talkers || []).length ? `<div class="table-wrap"><table>
-      <tr><th>Program</th><th class="num">PID</th><th class="num">Traffic</th><th class="num">Addresses/min</th></tr>
-      ${talkers.map((t) => `<tr><td>${esc(t.name)}</td><td class="num">${t.pid}</td><td class="num">${rate(t.net_bps)}</td>
-        <td class="num">${t.remote_ips_60s}${t.half_open ? ` <span class="small muted">(${t.half_open} unanswered)</span>` : ""}</td></tr>`).join("")}
-    </table></div>
-    <p class="small muted">Only counts leave this PC, never the addresses themselves.</p>` : ""}
-  </div>`;
-}
-function networkEvidence(ev) {
-  const n = ev.network;
-  if (!n) return "";
-  return `<div class="card"><h2>Network activity</h2>
-    ${(n.reasons || []).length ? `<ul class="recs">${n.reasons.map((r) => `<li>${esc(r.charAt(0).toUpperCase() + r.slice(1))}</li>`).join("")}</ul>` : ""}
-    <div class="metrics"><div class="metric"><b>${rate(n.up_bps)}</b><span>Upload (1 min)</span></div>
-      <div class="metric"><b>${rate(n.down_bps)}</b><span>Download (1 min)</span></div>
-      <div class="metric"><b>${n.remote_ips == null ? "-" : Math.round(n.remote_ips)}</b><span>Addresses one program contacted</span></div>
-      <div class="metric"><b>${n.rx_pps == null ? "-" : Math.round(n.rx_pps).toLocaleString()}</b><span>Packets in /s</span></div></div>
-    ${(n.talkers || []).length ? `<p class="small">Programs on the network: ${n.talkers.map((t) =>
-      `<b>${esc(t.name)}</b> (${rate(t.net_bps)}, ${t.remote_ips_60s} addresses)`).join(", ")}</p>` : ""}
-    ${(n.candidates || []).length ? `<p class="small">Windows does not report which program sent the data (its per-program counter misses socket traffic and counts device I/O). Programs connected to other computers all minute, most likely first: <b>${n.candidates.map(esc).join(", ")}</b>.</p>` : ""}
-    ${(n.kinds || []).includes("flood") ? `<p class="small">The packets come from another device on the network, not from a program on this PC.</p>` : ""}
-  </div>`;
-}
-
-// Browser sub-process label ("Chrome tab", "Edge extension") next to the process name, and the
-// site in the tab when the WinSight browser extension is linked ("Chrome tab: www.example.com").
-function roleTag(p) {
-  if (!p || !p.role_label) return "";
-  return ` <span class="small muted">· ${esc(p.role_label)}</span>` +
-    (p.tab_label ? `<span class="small">: <b>${esc(p.tab_label)}</b></span>` : "");
-}
-
-function esc(v) {
-  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;",
-    '"': "&quot;", "'": "&#39;" }[c]));
-}
-const pct = (v) => (v == null ? "-" : `${Math.round(v)}%`);
-const ago = (ts) => {
-  if (!ts) return "never";
-  const s = Math.max(0, Date.now() / 1000 - ts);
-  if (s < 60) return `${Math.round(s)} s ago`;
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return new Date(ts * 1000).toLocaleString();
-};
-const when = (ts) => (ts ? new Date(ts * 1000).toLocaleString() : "-");
-function toast(msg) {
-  const t = $("#toast");
-  t.textContent = msg;
-  t.hidden = false;
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => (t.hidden = true), 3500);
-}
 
 async function api(path, opts = {}) {
   const headers = { "Content-Type": "application/json" };
@@ -154,6 +31,13 @@ async function api(path, opts = {}) {
   return data;
 }
 
+// Open incidents: the red badge on the Incidents tab.
+function setBadge(n) {
+  const b = $("#badge");
+  b.textContent = n > 9 ? "9+" : String(n);
+  b.hidden = !n;
+}
+
 // ----------------------------------------------------------------- router --
 const routes = [
   [/^#\/login$/, viewLogin, false], [/^#\/register$/, viewRegister, false],
@@ -161,21 +45,32 @@ const routes = [
   [/^#\/incidents$/, viewIncidents, true], [/^#\/incident\/(\w+)$/, viewIncident, true],
   [/^#\/settings$/, viewSettings, true],
 ];
+const TAB_OF = { "": "devices", device: "devices", incidents: "incidents", incident: "incidents", settings: "settings" };
 
 async function route() {
   clearInterval(pollTimer);
   const hash = location.hash || "#/";
   const authed = !!localStorage.getItem("token");
+  document.body.classList.toggle("authed", authed);
   $("#nav").hidden = !authed;
-  document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === hash));
+  $("#account").hidden = !authed;
+  const tab = TAB_OF[hash.split("/")[1] || ""];
+  document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.tab === tab));
+  const changed = hash !== lastHash;
+  lastHash = hash;
   for (const [re, fn, needsAuth] of routes) {
     const m = hash.match(re);
     if (!m) continue;
     if (needsAuth && !authed) return (location.hash = "#/login");
+    if (changed) window.scrollTo(0, 0);
+    const slow = changed ? setTimeout(() => { view.innerHTML = SKELETON; }, 180) : null;
     try {
       await fn(...m.slice(1));
+      if (changed) enter(view);
     } catch (e) {
-      view.innerHTML = `<div class="card"><b>Error:</b> ${esc(e.message)}</div>`;
+      view.innerHTML = `<div class="card">${emptyState("alert", "Something went wrong", esc(e.message))}</div>`;
+    } finally {
+      clearTimeout(slow);
     }
     return;
   }
@@ -188,20 +83,23 @@ $("#logout").addEventListener("click", () => {
 });
 
 // ------------------------------------------------------------------- auth --
-function authForm(title, register) {
+function authForm(register) {
   view.innerHTML = `
-    <div class="card auth">
-      <h1>${title}</h1>
-      <form id="f">
-        ${register ? '<label>Name <input name="name" autocomplete="name"></label>' : ""}
-        <label>Email <input name="email" type="email" required autocomplete="email"></label>
-        <label>Password <input name="password" type="password" required minlength="8"
-          autocomplete="${register ? "new-password" : "current-password"}"></label>
-        <button class="primary">${register ? "Create account" : "Log in"}</button>
-      </form>
-      <div id="google" class="google" hidden><div class="or">or</div><div id="gbtn"></div></div>
-      <p class="small muted">${register ? 'Have an account? <a href="#/login">Log in</a>'
-                                        : 'New here? <a href="#/register">Create an account</a>'}</p>
+    <div class="auth">
+      <div class="auth-brand"><img src="/static/icon.svg" alt="">
+        <h1>WinSight</h1><p>See why your PC slows down, and fix it before it does.</p></div>
+      <div class="card">
+        <h2>${register ? "Create your account" : "Welcome back"}</h2>
+        <form id="f">
+          ${register ? '<label>Name <input name="name" autocomplete="name"></label>' : ""}
+          <label>Email <input name="email" type="email" required autocomplete="email"></label>
+          <label>Password <input name="password" type="password" required minlength="8"
+            autocomplete="${register ? "new-password" : "current-password"}"></label>
+          <button class="primary block">${register ? "Create account" : "Log in"}</button>
+        </form>
+        <div id="google" class="google" hidden><div class="or">or</div><div id="gbtn"></div></div>
+      </div>
+      <p>${register ? 'Have an account? <a href="#/login">Log in</a>' : 'New here? <a href="#/register">Create an account</a>'}</p>
     </div>`;
   $("#f").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -217,8 +115,8 @@ function authForm(title, register) {
   googleButton(register);
 }
 // Function declarations (not const) so the routes table above can reference them.
-function viewLogin() { return authForm("Log in", false); }
-function viewRegister() { return authForm("Create account", true); }
+function viewLogin() { return authForm(false); }
+function viewRegister() { return authForm(true); }
 
 // ----------------------------------------------------- Sign in with Google --
 // Google's own button (Google Identity Services). Google's script is loaded only when the login or
@@ -249,7 +147,7 @@ async function googleButton(register) {
     }
     box.hidden = false;
     google.accounts.id.renderButton($("#gbtn"), {
-      type: "standard", size: "large", shape: "rectangular", logo_alignment: "left",
+      type: "standard", size: "large", shape: "pill", logo_alignment: "left",
       theme: matchMedia("(prefers-color-scheme: dark)").matches ? "filled_black" : "outline",
       text: register ? "signup_with" : "signin_with",
       width: Math.min(400, Math.max(200, Math.floor(box.clientWidth))),
@@ -274,19 +172,15 @@ async function googleSignIn(idToken, password) {
 }
 
 function connectGoogleDialog(idToken, email) {
-  const m = $("#modal");
-  m.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="gt">
+  const close = openModal(`<div class="card" role="dialog" aria-modal="true" aria-labelledby="gt">
     <h2 id="gt">Connect Google to your account</h2>
-    <p class="small">A WinSight account already uses <b>${esc(email)}</b>. Enter its WinSight password once
+    <p class="sub">A WinSight account already uses <b>${esc(email)}</b>. Enter its WinSight password once
       to connect your Google account. After that, Sign in with Google is enough.</p>
     <form id="gf">
       <label>WinSight password <input name="password" type="password" required autocomplete="current-password"></label>
-      <div class="row"><button type="button" id="gcancel">Cancel</button>
+      <div class="actions"><button type="button" id="gcancel">Cancel</button>
         <button class="primary" id="gconnect">Connect</button></div>
-    </form></div>`;
-  m.hidden = false;
-  const close = () => { m.hidden = true; m.innerHTML = ""; m.onclick = null; };
-  m.onclick = (e) => { if (e.target === m) close(); };
+    </form></div>`);
   $("#gcancel").addEventListener("click", close);
   $("#gf input").focus();
   $("#gf").addEventListener("submit", async (e) => {
@@ -300,32 +194,44 @@ function connectGoogleDialog(idToken, email) {
 // ---------------------------------------------------------------- devices --
 async function viewDevices() {
   const render = async () => {
-    const devices = await api("/api/devices");
-    const open = await api("/api/incidents?status=open&limit=20");
+    const [devices, open] = await Promise.all([api("/api/devices"), api("/api/incidents?status=open&limit=20")]);
     notifyNew(open);
+    setBadge(open.length);
+    const names = Object.fromEntries(devices.map((d) => [d.id, d.name]));
+    const byDevice = {};
+    for (const i of open) byDevice[i.device_id] ??= i;
+    const looks = devices.map((d) => [d, health({ state: d.state, online: d.online, risk: d.risk,
+      programs: d.status?.programs, incident: byDevice[d.id], lastSeen: d.last_seen })]);
+    const online = devices.filter((d) => d.online).length;
+    const attention = looks.filter(([, h]) => h.tone === "warn" || h.tone === "bad").length;
     view.innerHTML = `
-      <div class="row spread"><h1>Devices</h1><a class="btn" href="#/settings">+ Add device</a></div>
-      ${open.length ? `<div class="card"><h2>Open incidents</h2>${incidentTable(open, devices)}</div>` : ""}
-      ${devices.length ? `<div class="grid">${devices.map(deviceCard).join("")}</div>`
-                       : `<div class="card empty">No devices yet. Go to <a href="#/settings">Settings</a>
-                          to get an enrollment code for your PC.</div>`}`;
+      <div class="page-head"><div><h1>Devices</h1>
+        <p class="lede">${devices.length ? `${online} of ${plural(devices.length, "PC")} online · ${attention
+          ? `${attention} need${attention === 1 ? "s" : ""} attention` : "all healthy"}` : "Watch your Windows PCs from anywhere."}</p></div>
+        <a class="btn" href="#/settings">${icon("plus")}Add a PC</a></div>
+      ${open.length ? `<section class="card"><div class="card-head"><h2>${icon("alert")}Needs attention</h2>
+        ${chip("open", `${open.length} open`)}</div><div class="list">${incidentRows(open, { names })}</div></section>` : ""}
+      ${devices.length ? `<div class="devices">${looks.map(([d, h]) => deviceCard(d, h)).join("")}</div>`
+        : `<div class="card">${emptyState("laptop", "No PCs yet", "Install WinSight on a Windows PC and link it with a one-time code.",
+          `<a class="btn primary" href="#/settings">${icon("plus")}Add your first PC</a>`)}</div>`}`;
   };
   await render();
   pollTimer = setInterval(() => render().catch(() => {}), 10000);
 }
 
-function deviceCard(d) {
+// A laptop or a desktop PC, going by its name (the agent does not report the case type).
+const pcIcon = (d) => (/lap|book|note/i.test(`${d.name} ${d.hostname}`) ? "laptop" : "pc");
+
+function deviceCard(d, h) {
   const s = d.status || {};
   return `
-    <a class="card" href="#/device/${esc(d.id)}" style="color:inherit">
-      <div class="row spread"><b>${esc(d.name)}</b><span class="pill ${esc(d.state)}">${esc(d.state)}</span></div>
-      <div class="small muted">${esc(d.hostname)} - seen ${ago(d.last_seen)}</div>
-      <div class="metrics">
-        <div class="metric"><b>${pct(s.cpu_pct)}</b><span>CPU</span></div>
-        <div class="metric"><b>${pct(s.mem_pct)}</b><span>Memory</span></div>
-        <div class="metric"><b>${pct(s.disk_busy_pct)}</b><span>Disk</span></div>
-        <div class="metric"><b>${d.risk == null ? "-" : pct(d.risk * 100)}</b><span>Risk</span></div>
-      </div>
+    <a class="card device tone-${h.tone}" href="#/device/${esc(d.id)}">
+      <div class="device-top">${tile(pcIcon(d))}
+        <div><div class="device-name">${esc(d.name)}</div>
+          <div class="device-meta">${d.online ? `<span class="live">Live</span> · ` : ""}seen ${esc(ago(d.last_seen))}</div></div>
+        ${toneChip(h)}</div>
+      <div class="device-say"><b>${esc(h.title)}</b><span>${esc(h.text)}</span></div>
+      ${meters([["CPU", s.cpu_pct], ["Memory", s.mem_pct], ["Disk", s.disk_busy_pct]], true)}
     </a>`;
 }
 
@@ -335,46 +241,46 @@ async function viewDevice(id) {
       api(`/api/devices/${id}`), api(`/api/devices/${id}/snapshots?minutes=60`),
       api(`/api/incidents?device_id=${id}&limit=10`), api(`/api/devices/${id}/commands`)]);
     const s = d.status || {};
-    const procs = s.top_processes || [];
-    const progs = s.programs || [];
-    const paused = s.suspended || [];
+    const procs = s.top_processes || [], progs = s.programs || [], paused = s.suspended || [];
+    const open = incs.find((i) => i.status === "open" || i.status === "acknowledged");
+    const h = health({ state: d.state, online: d.online, risk: d.risk, programs: progs, incident: open, lastSeen: d.last_seen });
+    const t1 = d.online ? Date.now() / 1000 : (snaps[snaps.length - 1]?.ts || Date.now() / 1000);
     view.innerHTML = `
-      <div class="row spread"><h1>${esc(d.name)}</h1><span class="pill ${esc(d.state)}">${esc(d.state)}</span></div>
-      <div class="card">
-        <div class="small muted">${esc(d.hostname)} - ${esc(d.os)} - agent ${esc(d.agent_version)} - seen ${ago(d.last_seen)}</div>
-        <div class="metrics">
-          <div class="metric"><b>${pct(s.cpu_pct)}</b><span>CPU</span></div>
-          <div class="metric"><b>${pct(s.mem_pct)}</b><span>Memory</span></div>
-          <div class="metric"><b>${pct(s.commit_pct)}</b><span>Commit</span></div>
-          <div class="metric"><b>${d.risk == null ? "-" : pct(d.risk * 100)}</b><span>Slowdown risk</span></div>
+      <a class="back" href="#/">${icon("back")}Devices</a>
+      <div class="page-head"><div><h1>${esc(d.name)}</h1></div>${toneChip(h)}</div>
+      <section class="card status-card tone-${h.tone}">
+        <div class="hero">${tile(h.icon)}<div><div class="hero-title">${esc(h.title)}</div>
+          <div class="hero-text">${esc(h.text)}${open ? ` <a href="#/incident/${esc(open.id)}">See why</a>` : ""}</div></div></div>
+        ${meters([["CPU", s.cpu_pct], ["Memory", s.mem_pct], ["Commit", s.commit_pct], ["Disk", s.disk_busy_pct],
+          ["Slowdown risk", d.risk == null ? null : d.risk * 100, h.tone]])}
+        <div>${snaps.length > 1 ? lineChart({ t0: t1 - 3600, t1, height: 150,
+          axis: d.online ? ["1 h ago", "30 min ago", "now"] : [clock(t1 - 3600), clock(t1 - 1800), clock(t1)],
+          label: "CPU, memory and slowdown risk over the last hour", series: [
+            { key: "cpu_pct", label: "CPU", color: "var(--s-cpu)", rows: snaps },
+            { key: "mem_pct", label: "Memory", color: "var(--s-mem)", rows: snaps },
+            { key: "risk", label: "Risk", color: "var(--s-risk)", rows: snaps, scale: 100 }] })
+          : '<p class="muted small">The chart appears after a few heartbeats.</p>'}</div>
+        <div class="facts"><span>${esc(d.os || "Windows")}</span><span>${esc(d.hostname)}</span><span>agent ${esc(d.agent_version)}</span>
+          <span>${d.online ? '<span class="live">Live</span> · ' : ""}updated ${esc(ago(d.last_seen))}</span></div>
+      </section>
+      <div class="cols">
+        <div>
+          <section class="card"><div class="card-head"><h2>${icon("chart")}Busiest programs</h2></div>
+            ${progs.length ? `${programList(progs)}${adminNote(progs)}
+              <details><summary>Individual processes</summary>${procTable(procs)}</details>` : procTable(procs)}
+          </section>
         </div>
-        ${sparkline(snaps)}
+        <div>
+          ${pausedCard(paused)}
+          ${networkCard(s.net_sent_bps, s.net_recv_bps, s.top_network)}
+          <section class="card"><div class="card-head"><h2>${icon("bell")}Recent incidents</h2>
+            <a class="small" href="#/incidents">All</a></div>
+            ${incs.length ? `<div class="list">${incidentRows(incs.slice(0, 5))}</div>` : '<p class="muted">None so far.</p>'}</section>
+          ${cmds.length ? `<section class="card"><div class="card-head"><h2>${icon("bolt")}Remote actions</h2></div>${commandList(cmds.slice(0, 6))}</section>` : ""}
+        </div>
       </div>
-      ${progs.length ? `<div class="card"><h2>Busiest programs</h2>
-        <div class="table-wrap"><table>
-          <tr><th>Program</th><th class="num">CPU</th><th class="num">Memory</th><th></th></tr>
-          ${progs.map((g, i) => `<tr><td><b>${esc(progName(g))}</b>${lockTag(g)}
-              ${g.about ? `<div class="small">${esc(g.about)}</div>` : ""}
-              <div class="small muted">${esc(g.name)}${g.count > 1 ? ` · ${g.count} processes` : ""}${roleTag(g)}</div></td>
-            <td class="num">${pct(g.total_cpu_pct)}</td><td class="num">${mem(g.total_private_mb)}</td>
-            <td>${g.can_act === false ? "" : `<button data-prog="${i}">Act</button>`}</td></tr>`).join("")}
-        </table></div>
-        ${progs.some((g) => g.can_act === false) ? `<p class="small muted"><span class="lock">Windows</span>
-          <span class="lock">Admin only</span> ${esc(ADMIN_NOTE)}</p>` : ""}
-        <details><summary class="small">Individual processes</summary>${procTable(procs)}</details>
-      </div>` : `<div class="card"><h2>Busiest processes</h2>${procTable(procs)}</div>`}
-      ${networkCard(s.net_sent_bps, s.net_recv_bps, s.top_network)}
-      ${paused.length ? `<div class="card"><h2>Paused by WinSight</h2>
-        <p class="small muted">These programs are suspended. Resume them when the PC has recovered, or end them.</p>
-        <div class="table-wrap"><table><tr><th>Process</th><th class="num">PID</th><th></th></tr>
-          ${paused.map((p, i) => `<tr><td>${esc(progName(p))}${roleTag(p)}${p.count > 1
-            ? ` <span class="small muted">(${p.count} processes)</span>` : ""}</td><td class="num">${p.pid}</td>
-            <td class="row"><button data-resume="${i}">Resume</button>
-              <button class="danger" data-end="${i}">End</button></td></tr>`).join("")}
-        </table></div></div>` : ""}
-      <div class="card"><h2>Recent incidents</h2>${incs.length ? incidentTable(incs) : '<p class="muted">None.</p>'}</div>
-      <div class="card"><h2>Remote actions</h2>${commandTable(cmds)}</div>
-      <p><button class="link" id="del">Remove this device</button></p>`;
+      <div class="foot"><button class="quiet red sm" id="del">${icon("trash")}Remove this device</button></div>`;
+    bindCharts(view);
     view.querySelectorAll("[data-proc]").forEach((b) =>
       b.addEventListener("click", () => actionDialog(id, procs[+b.dataset.proc], null)));
     view.querySelectorAll("[data-prog]").forEach((b) =>
@@ -390,129 +296,48 @@ async function viewDevice(id) {
     });
   };
   await render();
-  pollTimer = setInterval(() => { if ($("#modal").hidden) render().catch(() => {}); }, 10000);
-}
-
-function procTable(procs) {
-  if (!procs.length) return '<p class="muted">No data yet.</p>';
-  return `<div class="table-wrap"><table>
-    <tr><th>Process</th><th class="num">PID</th><th class="num">CPU</th><th class="num">Memory</th><th></th></tr>
-    ${procs.map((p, i) => `<tr><td>${esc(progName(p))}${lockTag(p)}${roleTag(p)}
-        ${exeName(p) ? `<div class="small muted">${esc(exeName(p))}</div>` : ""}</td><td class="num">${p.pid}</td>
-      <td class="num">${pct(p.cpu_pct)}</td><td class="num">${mem(p.private_mb)}</td>
-      <td>${p.can_act === false ? "" : `<button data-proc="${i}">Act</button>`}</td></tr>`).join("")}
-  </table></div>`;
-}
-
-function sparkline(snaps) {
-  if (snaps.length < 2) return '<p class="small muted">The chart appears after a few heartbeats.</p>';
-  const W = 600, H = 90, t0 = snaps[0].ts, t1 = snaps[snaps.length - 1].ts || t0 + 1;
-  const x = (t) => ((t - t0) / Math.max(1, t1 - t0)) * W;
-  const path = (key, scale) => snaps.filter((s) => s[key] != null)
-    .map((s, i) => `${i ? "L" : "M"}${x(s.ts).toFixed(1)},${(H - (s[key] * scale / 100) * (H - 4) - 2).toFixed(1)}`)
-    .join("");
-  const series = [["cpu_pct", 1, "var(--brand)", "CPU"], ["mem_pct", 1, "var(--muted)", "Memory"],
-                  ["risk", 100, "var(--bad)", "Risk"]];
-  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img"
-            aria-label="CPU, memory and risk over the last hour">
-    ${series.map(([k, sc, c]) => `<path class="line" d="${path(k, sc)}" stroke="${c}"/>`).join("")}</svg>
-    <div class="legend">${series.map(([, , c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join("")}
-    <span>last ${Math.round((t1 - t0) / 60)} min</span></div>`;
-}
-
-function commandTable(cmds) {
-  if (!cmds.length) return '<p class="muted">No actions yet.</p>';
-  return `<div class="table-wrap"><table><tr><th>Action</th><th>Target</th><th>Status</th><th>Result</th><th>When</th></tr>
-    ${cmds.map((c) => `<tr><td>${esc(c.action)}</td><td>${esc(c.target.name)} (${c.target.pid})${c.target.site ? ` · ${esc(c.target.site)}` : ""}</td>
-      <td>${esc(c.status)}</td><td class="small">${esc(c.result?.detail || "")}
-      ${c.result?.recovered === true ? " - recovered" : c.result?.recovered === false ? " - not recovered yet" : ""}</td>
-      <td class="small">${ago(c.created_at)}</td></tr>`).join("")}</table></div>`;
+  // refresh in place, but not while a dialog is open or a list is expanded
+  pollTimer = setInterval(() => { if ($("#modal").hidden && !view.querySelector("details[open]")) render().catch(() => {}); }, 10000);
 }
 
 // -------------------------------------------------------------- incidents --
-function incidentTable(incs, devices) {
-  const names = Object.fromEntries((devices || []).map((d) => [d.id, d.name]));
-  return `<div class="table-wrap"><table><tr><th>What</th><th>Likely cause</th><th>Status</th><th>Started</th></tr>
-    ${incs.map((i) => `<tr>
-      <td><a href="#/incident/${esc(i.id)}">${esc(KINDS[i.kind] || i.kind)}</a>
-          ${names[i.device_id] ? `<div class="small muted">${esc(names[i.device_id])}</div>` : ""}</td>
-      <td>${esc(causeText(i))}${uncertainTag(i)}</td>
-      <td><span class="pill ${esc(i.status)}">${esc(i.status)}</span></td>
-      <td class="small">${ago(i.started_at)}</td></tr>`).join("")}</table></div>`;
-}
-
+let incidentFilter = "all";
 async function viewIncidents() {
   const [incs, devices] = await Promise.all([api("/api/incidents?limit=100"), api("/api/devices")]);
-  view.innerHTML = `<h1>Incidents</h1><div class="card">${incs.length ? incidentTable(incs, devices)
-    : '<p class="empty">No incidents recorded.</p>'}</div>`;
+  const names = Object.fromEntries(devices.map((d) => [d.id, d.name]));
+  const open = incs.filter((i) => i.status === "open");
+  setBadge(open.length);
+  const show = () => {
+    const list = incs.filter((i) => incidentFilter === "all" || (incidentFilter === "open"
+      ? i.status === "open" || i.status === "acknowledged" : i.status === "resolved"));
+    view.innerHTML = `
+      <div class="page-head"><div><h1>Incidents</h1>
+        <p class="lede">${incs.length ? `${plural(incs.length, "incident")} · ${open.length} open` : "Everything WinSight finds shows up here."}</p></div>
+        <div class="seg" role="tablist">${[["all", "All"], ["open", "Open"], ["resolved", "Resolved"]].map(([k, l]) =>
+          `<button role="tab" data-f="${k}" class="${k === incidentFilter ? "on" : ""}" aria-selected="${k === incidentFilter}">${l}</button>`).join("")}</div></div>
+      <section class="card">${list.length ? incidentGroups(list, { names })
+        : emptyState("check", incs.length ? "Nothing here" : "No incidents yet", incs.length ? "No incidents match this filter."
+          : "When a PC slows down or WinSight predicts it will, the details appear here.")}</section>`;
+    view.querySelectorAll("[data-f]").forEach((b) => b.addEventListener("click", () => { incidentFilter = b.dataset.f; show(); }));
+  };
+  show();
 }
 
 async function viewIncident(id) {
   const i = await api(`/api/incidents/${id}`);
-  const ev = i.evidence || {};
-  const top = ev.top_process;
-  const group = ev.process_group;
-  const maxAbs = Math.max(1e-9, ...(i.explanation || []).map((f) => Math.abs(f.shap)));
-  view.innerHTML = `
-    <div class="row spread"><h1>${esc(KINDS[i.kind] || i.kind)}</h1><span class="pill ${esc(i.status)}">${esc(i.status)}</span></div>
-    <div class="card">
-      <p><b>${esc(i.summary)}</b></p>
-      <div class="row small muted"><span>Started ${when(i.started_at)}</span>
-        ${i.ended_at ? `<span>Ended ${when(i.ended_at)}</span>` : ""}</div>
-      <div class="metrics">
-        <div class="metric"><b>${esc(causeText(i))}</b><span>${i.cause === "normal" ? "Cause" : "Likely cause"}</span></div>
-        <div class="metric"><b>${i.confidence == null ? "-" : pct(i.confidence * 100)}</b><span>Confidence</span></div>
-        <div class="metric"><b>${i.risk == null ? "-" : pct(i.risk * 100)}</b><span>Slowdown risk</span></div>
-        <div class="metric"><b>${i.cause === "normal" ? "-" : i.uncertain ? "Not certain" : "Clear"}</b><span>Diagnosis</span></div>
-      </div>
-      ${i.uncertain && i.cause !== "normal" ? `<p class="small">Most likely <b>${esc(CAUSES[i.cause] || i.cause)}</b>${
-        others(i).length ? `, but the evidence also fits <b>${others(i).map((c) => esc(CAUSES[c] || c)).join(" or ")}</b>` : ""}.
-        Treat it as a strong hint, not a verdict.</p>` : ""}
-      ${i.status === "open" ? '<button id="ack">Acknowledge</button>' : ""}
-    </div>
-    ${ev.warning_reasons?.length ? `<div class="card"><h2>Why we warned</h2>
-      ${ev.time_to_impact_s != null ? `<p><b>Expected impact in about ${Math.round(ev.time_to_impact_s)} s</b></p>` : ""}
-      <ul class="recs">${ev.warning_reasons.map((r) => `<li>${esc(r.charAt(0).toUpperCase() + r.slice(1))}</li>`).join("")}</ul>
-    </div>` : ""}
-    ${networkEvidence(ev)}
-    ${i.cause === "normal" ? attributionCard(ev) : ""}
-    <div class="card"><h2>Why the model thinks so</h2>
-      <p class="small muted">Signals that pushed the diagnosis towards (red) or away from (green) this cause (SHAP).</p>
-      ${(i.explanation || []).map((f) => `<div class="factor">
-        <div>${esc(f.label || f.feature)} <span class="small muted">= ${f.value == null ? "-" : esc(typeof f.value === "number" ? +f.value.toFixed(2) : f.value)}</span></div>
-        <div class="track"><i class="${f.shap >= 0 ? "up" : "down"}" style="width:${(Math.abs(f.shap) / maxAbs) * 50}%"></i></div>
-      </div>`).join("") || '<p class="muted">No explanation available.</p>'}
-    </div>
-    <div class="card"><h2>Evidence</h2>
-      ${top ? `<p>Most involved program: <b>${esc(progName(top))}</b>${lockTag(top)}${roleTag(top)}
-        ${top.about ? `<span class="small muted">· ${esc(top.about)}</span>` : ""}
-        <span class="small muted">(${esc(top.name)}${top.pid ? `, PID ${top.pid}` : ""})</span>
-        ${top.cpu_pct != null ? `- CPU ${pct(top.cpu_pct)}` : ""}
-        ${top.mem_growth_mb ? `- memory +${Math.round(top.mem_growth_mb)} MB/min` : ""}
-        ${top.handle_growth ? `- handles +${Math.round(top.handle_growth)}/min` : ""}
-        ${top.restarts ? `- ${top.restarts} restarts` : ""}</p>` : ""}
-      ${top?.tree && top.children ? `<p class="small">It started <b>${top.children} worker processes</b> that
-        produce the load; an action on it also applies to all of them.</p>`
-      : group ? `<p class="small">${group.count} processes of <b>${esc(group.display_name || group.name)}</b>
-        use ${pct(group.cpu_pct_total)} CPU together.</p>` : ""}
-      ${mainTabs(top).length ? `<p class="small">Browser tab${mainTabs(top).length > 1 ? "s" : ""} in this process:
-        ${mainTabs(top).map((t) => `<b>${esc(t.site || "new tab")}</b>${t.title ? ` "${esc(t.title)}"` : ""}
-          <span class="muted">(${t.focused ? "in front" : t.visible ? "visible" : "hidden"}${t.audible ? ", playing audio" : ""})</span>`).join(", ")}.
-        Close or discard ${mainTabs(top).length > 1 ? "them" : "it"} with <b>Take action</b>.</p>`
-      : top && top.role === "tab" ? `<p class="small">This is one browser tab process (all tabs of one
-        site share it). Ending it closes only those tabs; the browser then shows a "page crashed"
-        message on exactly the tab(s) that caused the load.</p>` : ""}
-      ${timelineTable(ev.timeline)}
-    </div>
-    <div class="card"><h2>What you can do</h2>
-      <ul class="recs">${(i.recommendations || []).map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
-      ${top && top.pid && top.can_act === false ? `<p class="small note"><span class="lock">${top.category === "windows"
-        ? "Windows" : "Admin only"}</span> ${esc(top.note || ADMIN_NOTE)}</p>`
-      : top && top.pid ? `<p><button class="primary" id="act">Take action on ${esc(progName(top))}...</button></p>` : ""}
-      ${i.commands?.length ? commandTable(i.commands) : ""}
-    </div>`;
+  const ev = i.evidence || {}, top = ev.top_process;
+  const device = await api(`/api/devices/${i.device_id}`).catch(() => null);
+  const canAct = top && top.pid && top.can_act !== false;
+  view.innerHTML = `<div class="narrow"><a class="back" href="#/incidents">${icon("back")}Incidents</a>
+    ${incidentStory(i, { deviceName: device?.name,
+      actions: `${canAct ? `<button class="primary" id="act">${icon("bolt")}Take action on ${esc(progName(top))}...</button>` : ""}
+        ${i.status === "open" ? `<button id="ack">${icon("check")}Acknowledge</button>` : ""}
+        ${device ? `<a class="btn quiet" href="#/device/${esc(device.id)}">${icon("laptop")}Open ${esc(device.name)}</a>` : ""}`,
+      commands: commandList(i.commands) })}</div>`;
+  bindCharts(view);
   $("#ack")?.addEventListener("click", async () => {
     await api(`/api/incidents/${id}/ack`, { method: "POST" });
+    toast("Acknowledged. WinSight keeps watching.");
     route();
   });
   $("#act")?.addEventListener("click", async () => {
@@ -525,69 +350,29 @@ async function viewIncident(id) {
   });
 }
 
-const others = (i) => ((i.evidence || {}).candidates || []).filter((c) => c !== i.cause);
-
-function timelineTable(tl) {
-  if (!tl || !tl.length) return "";
-  const rows = tl.slice(-12);
-  return `<details><summary class="small">Timeline (${tl.length} checks)</summary><div class="table-wrap"><table>
-    <tr><th>Time</th><th>State</th><th class="num">Risk</th><th>Cause</th></tr>
-    ${rows.map((r) => `<tr><td class="small">${new Date(r.ts * 1000).toLocaleTimeString()}</td>
-      <td>${esc(r.state)}</td><td class="num">${pct(r.risk * 100)}</td><td>${esc(CAUSES[r.cause] || r.cause)}</td></tr>`).join("")}
-  </table></div></details>`;
-}
-
 // ----------------------------------------------------------------- action --
 function actionDialog(deviceId, proc, incidentId, preset = null) {
-  const m = $("#modal");
-  // a worker pool (python.exe that started 42 python.exe workers): always the whole program
-  const pool = !!proc.tree;
-  const canTree = !pool && proc.group && proc.group.count > 1;
-  const workers = proc.children ?? ((proc.count || 1) - 1);
+  const close = openModal(actionForm(proc, { preset, where: "my PC", send: "Send",
+    note: "The agent double-checks the request: protected system processes, other users' processes and the agent "
+      + "itself are always refused. Windows itself blocks changes to administrator programs. Commands expire after 5 minutes." }));
   const tabs = mainTabs(proc);
-  const actions = Object.entries(ACTIONS).filter(([k]) => tabs.length || !TAB_ACTIONS.includes(k));
-  if (tabs.length && !preset) preset = "close_tab";
-  m.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="mt">
-    <h2 id="mt">Action on ${esc(progName(proc))}</h2>
-    <p class="small muted">${pool ? `${esc(proc.name)}, PID ${proc.pid}: the process that started the others`
-      : `${proc.count > 1 ? `Busiest of its ${proc.count} processes: ` : ""}${esc(proc.name)}, PID ${proc.pid}`}</p>
-    <form id="af">
-      <label>Action <select name="action">${actions
-        .map(([k, v]) => `<option value="${k}" ${k === preset ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
-      ${tabs.length ? `<label>Tab <select name="tab">${tabs.map((t, i) => `<option value="${i}">${esc(t.site || "new tab")}
-        ${t.title ? `- ${esc(t.title.slice(0, 40))}` : ""} (${t.focused ? "in front" : t.visible ? "visible" : "hidden"})</option>`).join("")}</select></label>
-        <p class="small muted">Closing or discarding a tab leaves the rest of the browser running. Ending the
-          process closes every tab listed here.</p>` : ""}
-      ${pool && workers > 0 ? `<p>Applies to <b>${esc(progName(proc))}</b> and all ${workers} of its worker
-        processes, so the whole program stops using the CPU.</p>` : ""}
-      ${canTree ? `<label class="row" style="font-weight:400"><input type="checkbox" name="tree">
-        Also apply to its child processes</label>` : ""}
-      <p class="small muted">The agent double-checks the request: protected system processes, other users'
-        processes and the agent itself are always refused. WinSight runs without administrator rights, so
-        Windows itself blocks changes to administrator programs. Commands expire after 5 minutes.</p>
-      <label class="row" style="font-weight:400"><input type="checkbox" name="confirm" required>
-        I understand this changes a running program on my PC.</label>
-      <div class="row"><button type="button" id="cancel">Cancel</button>
-        <button class="danger" id="send">Send</button></div>
-    </form></div>`;
-  m.hidden = false;
-  const close = () => { m.hidden = true; m.innerHTML = ""; };
   $("#cancel").addEventListener("click", close);
-  m.addEventListener("click", (e) => { if (e.target === m) close(); }, { once: true });
   $("#af").addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
+    $("#send").disabled = true;
     try {
       const tab = tabs[+(f.get("tab") || 0)];
       const isTab = TAB_ACTIONS.includes(f.get("action"));
       await api(`/api/devices/${deviceId}/commands`, { method: "POST", body: {
         action: f.get("action"), pid: proc.pid, process_name: proc.name, create_time: proc.create_time ?? null,
-        tree: pool || f.get("tree") === "on", incident_id: incidentId, confirm: f.get("confirm") === "on",
+        tree: !!proc.tree || f.get("tree") === "on", incident_id: incidentId, confirm: f.get("confirm") === "on",
         ...(isTab && tab ? { tab_id: tab.tab_id, site: tab.site } : {}) } });
       close();
-      toast("Sent. The agent picks it up within ~15 s.");
+      toast("Sent. The PC picks it up within about 15 seconds.");
       route();
     } catch (err) {
+      $("#send").disabled = false;
       toast(err.message);
     }
   });
@@ -596,40 +381,44 @@ function actionDialog(deviceId, proc, incidentId, preset = null) {
 // --------------------------------------------------------------- settings --
 async function viewSettings() {
   const [me, cfg] = await Promise.all([api("/api/me"), api("/api/config")]);
-  view.innerHTML = `
-    <h1>Settings</h1>
-    <div class="card"><h2>Add a device</h2>
-      <form id="ef" class="row"><input name="device_name" placeholder="Device name, e.g. My laptop" required>
-        <button class="primary">Get enrollment code</button></form>
+  view.innerHTML = `<div class="narrow">
+    <div class="page-head"><div><h1>Settings</h1><p class="lede">Add PCs, choose how WinSight reaches you, and manage your account.</p></div></div>
+    <section class="card"><div class="card-head"><h2>${icon("plus")}Add a Windows PC</h2></div>
+      <p class="sub">Name the PC, get a one-time code, then install WinSight on it.</p>
+      <form id="ef" class="inline-form"><input name="device_name" placeholder="PC name, e.g. My laptop" required aria-label="PC name">
+        <button class="primary">Get code</button></form>
       <div id="code"></div>
-    </div>
-    <div class="card"><h2>Alerts</h2>
+    </section>
+    <section class="card"><div class="card-head"><h2>${icon("bell")}Alerts</h2></div>
       <form id="alf">
-        <label>Telegram chat ID ${cfg.telegram ? "" : '<span class="small muted">(Telegram is not configured on the server)</span>'}
+        <div class="toggles">
+          <label class="toggle"><span>E-mail alerts<small>To ${esc(me.email)}${cfg.email ? "" : " (e-mail is not configured on the server)"}</small></span>
+            <input type="checkbox" name="email_alerts" ${me.email_alerts ? "checked" : ""}></label>
+          <label class="toggle"><span>Browser notifications<small>On this device, even when the page is closed</small></span>
+            <input type="checkbox" id="push"></label>
+        </div>
+        <label><span>Telegram chat ID ${cfg.telegram ? "" : '<span class="small muted" style="font-weight:400">(Telegram is not configured on the server)</span>'}</span>
           <input name="telegram_chat_id" value="${esc(me.telegram_chat_id || "")}" placeholder="e.g. 123456789"></label>
-        <p class="small muted">Message the WinSight bot on Telegram, then paste the chat ID it replies with.</p>
-        <label class="row" style="font-weight:400"><input type="checkbox" name="email_alerts" ${me.email_alerts ? "checked" : ""}>
-          E-mail alerts to ${esc(me.email)} ${cfg.email ? "" : '<span class="small muted">(e-mail is not configured on the server)</span>'}</label>
-        <label class="row" style="font-weight:400"><input type="checkbox" id="push">
-          Browser notifications on this device</label>
-        <button class="primary">Save</button>
+        <p class="small muted" style="margin:-6px 0 0">Message the WinSight bot on Telegram, then paste the chat ID it replies with.</p>
+        <div><button class="primary">Save</button></div>
       </form>
-    </div>
-    ${cfg.app_download ? `<div class="card"><h2>Android app</h2>
-      <p class="small">Instant phone notifications, the same incidents and explanations, and remote actions.
-        Sign in with this account and server address: <code>${esc(location.origin)}</code></p>
-      <ol class="steps small">
-        <li><a class="btn primary" href="${esc(cfg.app_download)}" download>Download WinSight.apk</a></li>
+    </section>
+    ${cfg.app_download ? `<section class="card"><div class="card-head"><h2>${icon("phone")}Android app</h2></div>
+      <p class="sub">Instant phone alerts, the same explanations, and remote actions. Sign in with this account.</p>
+      <ol class="steps">
+        <li><span><a class="btn primary sm" href="${esc(cfg.app_download)}" download>${icon("download")}Download WinSight.apk</a></span></li>
         <li>Open the file. If Android asks, allow your browser to <b>install unknown apps</b>
           (the app is not on the Play Store), then tap <b>Install</b>.</li>
       </ol>
-      ${isAndroid() ? "" : '<p class="small muted">Open this page on your Android phone to download it there.</p>'}
-    </div>` : ""}
-    ${cfg.google_client_id ? `<div class="card"><h2>Account</h2>
-      <p class="small">Logged in as <b>${esc(me.email)}</b></p>
-      <p class="small">${me.google ? `Sign in with Google: connected (${esc(me.google)})`
-        : "Sign in with Google: not connected. To connect it, log out and choose <b>Sign in with Google</b>."}</p>
-    </div>` : ""}`;
+      ${isAndroid() ? "" : '<p class="note">' + icon("info") + "<span>Open this page on your Android phone to download it there.</span></p>"}
+    </section>` : ""}
+    <section class="card"><div class="card-head"><h2>${icon("user")}Account</h2></div>
+      <p style="margin:0">Logged in as <b>${esc(me.email)}</b></p>
+      ${cfg.google_client_id ? `<p class="muted small" style="margin:4px 0 0">${me.google ? `Sign in with Google: connected (${esc(me.google)})`
+        : "Sign in with Google: not connected. To connect it, log out and choose <b>Sign in with Google</b>."}</p>` : ""}
+      <div class="actions"><button id="logout2">${icon("logout")}Log out</button></div>
+    </section></div>`;
+  $("#logout2").addEventListener("click", () => $("#logout").click());
   const pushBox = $("#push");
   pushBox.checked = !!(await pushSubscription());
   pushBox.addEventListener("change", async (e) => {
@@ -650,19 +439,20 @@ async function viewSettings() {
     e.preventDefault();
     const r = await api("/api/devices/enroll-code", { method: "POST", body: Object.fromEntries(new FormData(e.target)) });
     const dl = cfg.agent_download;
-    $("#code").innerHTML = `<p>Enrollment code (valid 15 minutes, single use):</p><div class="code">${esc(r.code)}</div>
+    $("#code").innerHTML = `<div style="margin-top:16px"><p class="small muted" style="margin:0">Your code (valid for 15 minutes, works once):</p>
+      <div class="code">${esc(r.code)}</div>
       ${dl ? `<ol class="steps">
-        <li><a class="btn primary" href="${esc(dl)}" download>Download WinSight for Windows</a>
-          <span class="small muted">about 120 MB, Windows 10 or 11, no administrator rights needed</span></li>
+        <li><span><a class="btn primary sm" href="${esc(dl)}" download>${icon("download")}Download WinSight for Windows</a>
+          <span class="small muted"> about 120 MB · Windows 10 or 11 · no administrator rights needed</span></span></li>
         <li>Run the installer on the PC. If Windows shows "Windows protected your PC", choose
           <b>More info</b> and then <b>Run anyway</b> (the installer is not code-signed).</li>
         <li>When the installer asks, enter the dashboard address <code>${esc(location.origin)}</code>
           and the code above. The PC appears here within a minute.</li>
-      </ol>` : `<p class="small muted">No installer is published on this server; use the Python agent below.</p>`}
-      <details${dl ? "" : " open"}><summary class="small">Advanced: run the agent from the source code (Python)</summary>
-        <p class="small">In the WinSight folder on the PC, run:</p>
+      </ol>` : '<p class="small muted">No installer is published on this server; use the Python agent below.</p>'}
+      <details${dl ? "" : " open"}><summary>Advanced: run the agent from the source code (Python)</summary>
+        <p class="small" style="margin-top:8px">In the WinSight folder on the PC, run:</p>
         <pre>python -m agent enroll --server ${esc(location.origin)} --code ${esc(r.code)}
-python -m agent</pre></details>`;
+python -m agent</pre></details></div>`;
   });
   $("#alf").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -745,5 +535,6 @@ async function appBanner() {
 }
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+fillIcons();
 appBanner();
 route();

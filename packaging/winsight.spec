@@ -41,11 +41,11 @@ common = dict(
 
 agent_a = Analysis([str(ROOT / "packaging" / "winsight_agent.py")], **common)
 cli_a = Analysis([str(ROOT / "packaging" / "winsight_cli.py")], **common)
-# The dashboard page: its own files plus the phone dashboard's stylesheet, inlined at start-up.
+# The dashboard page: its own files plus the website's stylesheet and shared UI script, inlined at start-up.
 dash_a = Analysis([str(ROOT / "packaging" / "winsight_dashboard.py")],
                   **{**common, "datas": common["datas"]
                      + [(str(p), "desktop/ui") for p in (ROOT / "desktop" / "ui").glob("*.*")]
-                     + [(str(ROOT / "web" / "style.css"), "web")]})
+                     + [(str(ROOT / "web" / f), "web") for f in ("style.css", "ui.js")]})
 
 # The browser helper needs only the standard library and psutil (small, starts fast).
 host_a = Analysis([str(ROOT / "packaging" / "winsight_browser_host.py")],

@@ -1,3 +1,4 @@
+// Every incident, newest first, grouped by day, with an All / Open / Resolved filter.
 import 'package:flutter/material.dart';
 
 import '../api.dart';
@@ -5,45 +6,87 @@ import '../labels.dart';
 import '../widgets.dart';
 import 'incident.dart';
 
-class IncidentsTab extends StatelessWidget {
+class IncidentsTab extends StatefulWidget {
   const IncidentsTab({super.key});
 
-  Future<(List<dynamic>, Map<dynamic, dynamic>)> _load() async {
+  @override
+  State<IncidentsTab> createState() => _IncidentsTabState();
+}
+
+class _IncidentsTabState extends State<IncidentsTab> {
+  static String _filter = 'all'; // kept while the app runs, like the website
+
+  Future<(List<Json>, Map<dynamic, dynamic>)> _load() async {
     final r = await Future.wait([Api.instance.list('/api/incidents?limit=100'), Api.instance.list('/api/devices')]);
-    return (r[0], {for (final d in r[1]) asMap(d)['id']: asMap(d)['name']});
+    final incs = r[0].map(asMap).toList();
+    openIncidents.value = incs.where((i) => i['status'] == 'open').length;
+    return (incs, {for (final d in r[1].map(asMap)) d['id']: d['name']});
   }
+
+  bool _shown(Json i) => switch (_filter) {
+    'open' => i['status'] == 'open' || i['status'] == 'acknowledged',
+    'resolved' => i['status'] == 'resolved',
+    _ => true,
+  };
 
   @override
   Widget build(BuildContext context) {
-    return Loader<(List<dynamic>, Map<dynamic, dynamic>)>(
+    return Loader<(List<Json>, Map<dynamic, dynamic>)>(
       load: _load,
       every: const Duration(seconds: 30),
       builder: (context, data, reload) {
         final (incs, names) = data;
-        if (incs.isEmpty) {
-          return ListView(
-            children: const [
-              Padding(
-                padding: EdgeInsets.all(32),
-                child: Center(child: Text('No incidents recorded.')),
-              ),
-            ],
-          );
+        final open = incs.where((i) => i['status'] == 'open').length;
+        final list = incs.where(_shown).toList();
+        final groups = <(String, List<Json>)>[];
+        for (final i in list) {
+          final d = day(i['started_at']);
+          if (groups.isEmpty || groups.last.$1 != d) groups.add((d, []));
+          groups.last.$2.add(i);
         }
-        return ListView.separated(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          itemCount: incs.length,
-          separatorBuilder: (_, _) => const Divider(height: 1, indent: 16, endIndent: 16),
-          itemBuilder: (context, n) {
-            final i = asMap(incs[n]);
-            return IncidentTile(i, deviceName: names[i['device_id']], onChanged: reload);
-          },
+        return ListView(
+          padding: page,
+          children: [
+            PageHead(
+              'Incidents',
+              lede: incs.isEmpty ? 'Everything WinSight finds shows up here.' : '${plural(incs.length, 'incident')} · $open open',
+              below: Seg<String>(
+                options: const [('all', 'All'), ('open', 'Open'), ('resolved', 'Resolved')],
+                value: _filter,
+                onChanged: (v) => setState(() => _filter = v),
+              ),
+            ),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                child: list.isEmpty
+                    ? EmptyState(
+                        Icons.check_rounded,
+                        incs.isEmpty ? 'No incidents yet' : 'Nothing here',
+                        text: incs.isEmpty
+                            ? 'When a PC slows down or WinSight predicts it will, the details appear here.'
+                            : 'No incidents match this filter.',
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (var g = 0; g < groups.length; g++) ...[
+                            GroupLabel(groups[g].$1, first: g == 0),
+                            for (final i in groups[g].$2)
+                              IncidentTile(i, deviceName: names[i['device_id']], onChanged: reload),
+                          ],
+                        ],
+                      ),
+              ),
+            ),
+          ],
         );
       },
     );
   }
 }
 
+/// One incident as a row: what it was, where and when, and its status.
 class IncidentTile extends StatelessWidget {
   const IncidentTile(this.i, {super.key, this.deviceName, required this.onChanged});
   final Json i;
@@ -52,27 +95,47 @@ class IncidentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final uncertain = i['uncertain'] == true && i['cause'] != 'normal';
-    final network = i['kind'] == 'network';
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-      leading: Icon(
-        network ? Icons.lan : (i['kind'] == 'predicted' ? Icons.timeline : Icons.speed),
-        color: stateColor(context, i['status'] as String?),
-      ),
-      title: Text(kindText(i['kind'] as String?), style: const TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: Text(
-        '${causeText(i)}${uncertain ? ' (uncertain)' : ''}\n'
-        '${deviceName != null ? '$deviceName · ' : ''}${ago(i['started_at'])}',
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
-      ),
-      isThreeLine: true,
-      trailing: Pill(i['status'] as String?),
+    final k = Tokens.of(context);
+    final unsure = i['uncertain'] == true && i['cause'] != 'normal';
+    final meta = [
+      kindText(i['kind'] as String?),
+      if (deviceName != null) '$deviceName',
+      ago(i['started_at']),
+      if (unsure) 'not certain',
+    ].join(' · ');
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
       onTap: () async {
         await Navigator.of(context).push(MaterialPageRoute(builder: (_) => IncidentScreen(i['id'] as String)));
         onChanged();
       },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            ToneTile(kindIcon(i['kind']), tone: incidentTone(i), size: 38),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    causeText(i),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15, height: 1.35, color: k.text),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(meta, style: muted(context)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            statusChip(i['status']),
+            Icon(Icons.chevron_right_rounded, size: 20, color: k.faint),
+          ],
+        ),
+      ),
     );
   }
 }

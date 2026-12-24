@@ -16,6 +16,8 @@ import 'package:winsight/screens/incident.dart';
 import 'package:winsight/screens/incidents.dart';
 import 'package:winsight/screens/login.dart';
 import 'package:winsight/screens/settings.dart';
+import 'package:winsight/theme.dart';
+import 'package:winsight/widgets.dart' show LineChart;
 
 final now = DateTime.now().millisecondsSinceEpoch / 1000;
 
@@ -247,11 +249,11 @@ http.Client fakeServer({int status = 200}) => MockClient((req) async {
   return body == null ? http.Response('{"detail": "Not found"}', 404) : http.Response(jsonEncode(body), 200);
 });
 
-Future<void> show(WidgetTester tester, Widget w, {double width = 1080}) async {
+Future<void> show(WidgetTester tester, Widget w, {double width = 1080, Brightness brightness = Brightness.light}) async {
   tester.view.physicalSize = Size(width, 2400);
   tester.view.devicePixelRatio = width >= 1080 ? 3 : 2;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(MaterialApp(home: Scaffold(body: w)));
+  await tester.pumpWidget(MaterialApp(theme: winsightTheme(brightness), home: Scaffold(body: w)));
   for (var i = 0; i < 5; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
@@ -269,12 +271,15 @@ void main() {
 
   testWidgets('devices tab lists the PC and its open incidents', (tester) async {
     await show(tester, DevicesTab(onAddDevice: () {}));
-    expect(find.text('Open incidents'), findsOneWidget);
+    expect(find.text('Needs attention'), findsOneWidget);
+    expect(find.text('2 open'), findsOneWidget); // the resolved incident is not listed
+    expect(find.text('Runaway CPU process'), findsOneWidget);
+    expect(find.textContaining('1 of 1 PC online · 1 needs attention'), findsOneWidget);
     await scrollTo(tester, find.text('Laptop'));
     expect(find.text('Laptop'), findsOneWidget);
+    expect(find.text('Slowing down'), findsOneWidget); // the headline of the open incident
+    expect(find.text('stress_cpu.exe is using most of the CPU.'), findsOneWidget);
     expect(find.text('97%'), findsOneWidget);
-    expect(find.text('Runaway CPU process'), findsNothing); // subtitle includes more text
-    expect(find.textContaining('Runaway CPU process'), findsWidgets);
     expect(find.text('Update available'), findsOneWidget); // the server has a newer build
     expect(find.text('WinSight 9.9.9 is available. You have $appVersion.'), findsOneWidget);
     expect(find.text('Download update'), findsOneWidget);
@@ -287,8 +292,9 @@ void main() {
       expect(find.text('stress_cpu.exe'), findsOneWidget);
       expect(find.textContaining('www.youtube.com (hidden tab)'), findsOneWidget);
       await scrollTo(tester, find.text('Paused by WinSight'));
-      expect(find.text('svc_update.pyw'), findsOneWidget);
       expect(find.text('Resume'), findsOneWidget);
+      await scrollTo(tester, find.text('svc_update.pyw'));
+      expect(find.text('svc_update.pyw'), findsOneWidget);
       await scrollTo(tester, find.text('Remove this device'));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -297,7 +303,9 @@ void main() {
 
   testWidgets('action sheet needs confirmation and sends a tab action with the site', (tester) async {
     await show(tester, const DeviceScreen('d1'));
-    await tester.tap(find.text('Act').at(1)); // chrome.exe, which has a tab
+    await tester.ensureVisible(find.byTooltip('Actions').at(1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Actions').at(1)); // chrome.exe, which has a tab
     await tester.pumpAndSettle();
     expect(find.text('Close the browser tab'), findsOneWidget);
     final send = find.widgetWithText(FilledButton, 'Send');
@@ -321,19 +329,24 @@ void main() {
     expect(find.text('Python'), findsOneWidget);
     expect(find.text('Google Chrome'), findsOneWidget);
     expect(find.text('Windows service: Windows Management Instrumentation'), findsOneWidget);
-    expect(find.textContaining('A Python script\npython.exe · 17 processes · CPU 92%'), findsOneWidget);
-    expect(find.textContaining('Web browser\nchrome.exe · 21 processes'), findsOneWidget);
-    expect(find.textContaining('1.7 GB'), findsOneWidget);
+    expect(find.text('A Python script · python.exe · 17 processes'), findsOneWidget);
+    expect(find.text('Web browser · chrome.exe · 21 processes'), findsOneWidget);
+    expect(find.text('CPU 92%'), findsOneWidget);
+    expect(find.text('Memory 1.7 GB'), findsOneWidget);
     expect(find.text('Windows'), findsOneWidget); // lock badge
-    expect(find.text('Act'), findsNWidgets(2)); // not on the Windows service
+    expect(find.byTooltip('Actions'), findsNWidgets(2)); // not on the Windows service
     expect(find.text(adminNote), findsOneWidget);
+    await tester.ensureVisible(find.text('Windows'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Windows'));
     await tester.pumpAndSettle();
     expect(find.text('Part of Windows'), findsOneWidget);
     expect(find.text(wmiNote), findsOneWidget);
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Act').first);
+    await tester.ensureVisible(find.byTooltip('Actions').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Actions').first);
     await tester.pumpAndSettle();
     expect(find.text('Action on Python'), findsOneWidget);
     expect(find.textContaining('Busiest of its 17 processes: python.exe, PID 7100'), findsOneWidget);
@@ -369,24 +382,32 @@ void main() {
     expect(find.text('Not certain'), findsOneWidget);
     expect(find.textContaining('but the evidence also fits Suspicious activity'), findsOneWidget);
     await scrollTo(tester, find.text('What you can do'));
-    expect(find.textContaining('Most involved program: Windows service', findRichText: true), findsOneWidget);
+    expect(find.text('Windows service: Windows Management Instrumentation'), findsOneWidget); // the program involved
     expect(find.text(wmiNote), findsWidgets);
     expect(find.textContaining('Take action on'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('incident screen shows diagnosis, SHAP, evidence, actions and acknowledges', (tester) async {
+  testWidgets('incident screen tells the story: what happened, why, what is involved, what to do', (tester) async {
     await show(tester, const IncidentScreen('i1'));
     expect(find.text('Runaway CPU process'), findsOneWidget);
-    expect(find.text('94%'), findsOneWidget);
+    expect(find.textContaining('94% confident'), findsOneWidget);
+    expect(find.textContaining('Slowdown · Laptop'), findsOneWidget);
+    expect(find.text('Open'), findsOneWidget);
+    expect(find.text('Not certain'), findsNothing);
+    expect(find.text('What happened'), findsOneWidget);
     expect(find.text('Expected impact in about 40 s'), findsOneWidget);
+    await scrollTo(tester, find.text('Why WinSight thinks so'));
+    expect(find.text('CPU use (1 min)'), findsOneWidget);
+    expect(find.text('97.2'), findsOneWidget);
+    expect(find.text('Points to this cause'), findsOneWidget);
+    await scrollTo(tester, find.text('What is involved'));
+    await scrollTo(tester, find.textContaining('Take action on stress_cpu.exe'));
+    await scrollTo(tester, find.text('Acknowledge'));
     await tester.tap(find.text('Acknowledge'));
     await tester.pump(const Duration(milliseconds: 100));
     expect(posted.containsKey('/api/incidents/i1/ack'), isTrue);
-    await scrollTo(tester, find.text('Why the model thinks so'));
-    expect(find.textContaining('CPU use (1 min) = 97.20', findRichText: true), findsOneWidget);
-    await scrollTo(tester, find.textContaining('Take action on stress_cpu.exe'));
     expect(find.textContaining('recovered'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -404,13 +425,21 @@ void main() {
     await show(tester, const IncidentScreen('i3'));
     expect(find.textContaining('High memory use: www.figma.com in chrome.exe'), findsOneWidget);
     await scrollTo(tester, find.text('Where the load came from'));
-    expect(find.text('Microsoft Defender antivirus'), findsOneWidget);
+    expect(find.textContaining('Microsoft Defender antivirus'), findsOneWidget);
+    expect(find.text('3.0 GB'), findsOneWidget); // memory of the Chrome processes
     await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('incidents tab and settings render', (tester) async {
     await show(tester, const IncidentsTab());
-    expect(find.text('Unusual network activity'), findsOneWidget);
+    expect(find.textContaining('Unusual network activity'), findsOneWidget);
+    expect(find.text('3 incidents · 2 open'), findsOneWidget);
+    await tester.tap(find.text('Resolved').first); // the filter, above the list
+    await tester.pump();
+    expect(find.textContaining('Unusual network activity'), findsNothing);
+    expect(find.textContaining('High memory use'), findsOneWidget);
+    await tester.tap(find.text('All'));
+    await tester.pump();
     await tester.pumpWidget(const SizedBox());
     await show(tester, SettingsTab(onSignOut: () {}));
     expect(find.text('Add a Windows PC'), findsOneWidget);
@@ -522,6 +551,38 @@ void main() {
     });
   });
 
+  testWidgets('touching the chart shows the values at that moment', (tester) async {
+    await show(tester, const DeviceScreen('d1'));
+    final chart = find.byType(LineChart);
+    await tester.ensureVisible(chart);
+    await tester.pumpAndSettle();
+    expect(find.text('Risk'), findsNothing); // only the end label 'Risk ' with its value
+    final g = await tester.startGesture(tester.getCenter(chart) - const Offset(40, 0));
+    await tester.pump();
+    expect(find.text('Risk'), findsOneWidget); // the tooltip
+    await g.up();
+    await tester.pump();
+    expect(find.text('Risk'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final (name, screen) in [
+    ('device', const DeviceScreen('d1')),
+    ('no known fault', const IncidentScreen('i3')),
+    ('network', const IncidentScreen('i2')),
+  ]) {
+    testWidgets('renders in dark mode without layout errors: $name', (tester) async {
+      await show(tester, screen, width: 640, brightness: Brightness.dark);
+      final scroll = find.byType(Scrollable).first;
+      for (var n = 0; n < 8; n++) {
+        await tester.drag(scroll, const Offset(0, -500));
+        await tester.pump();
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   test('labels match the dashboard', () {
     expect(rate(3.1e6), '3.0 MB/s');
     expect(rate(20480), '20 KB/s');
@@ -529,5 +590,13 @@ void main() {
     expect(causeText(normalIncident), 'High memory use: www.figma.com in chrome.exe, MsMpEng.exe');
     expect(causeText({'cause': 'normal', 'evidence': {}}), 'No known fault pattern');
     expect(ago(DateTime.now().millisecondsSinceEpoch / 1000 - 30), '30 s ago');
+    expect(fmtVal(97.2), '97.2');
+    expect(fmtVal(2), '2');
+    expect(fmtVal(12345), '12,345');
+    expect(dur(0, 40), '40 s');
+    expect(health(state: 'ok', online: true, programs: [{'display_name': 'Google Chrome'}]).text,
+        'Nothing unusual. Busiest program: Google Chrome.');
+    expect(health(online: false, lastSeen: 0).tone, Tone.off);
+    expect(incidentLine(cpuIncident), 'stress_cpu.exe is using most of the CPU.');
   });
 }

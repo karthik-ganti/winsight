@@ -9,22 +9,23 @@
 /*STYLE*/
   </style>
 </head>
-<body>
+<body class="authed">
   <header class="topbar">
     <span class="brand">
-      <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1f5fbf"/>
-        <path d="M12 40 L24 28 L33 36 L52 17" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      WinSight <span class="small muted" style="font-weight:400">on this PC</span></span>
-    <nav id="nav">
-      <a href="#/now" data-tab="now">Now</a>
-      <a href="#/history" data-tab="history">History</a>
-      <a href="#/incidents" data-tab="incidents">Incidents</a>
+      <svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#1f5fbf"/>
+        <path d="M10 40 L22 40 L28 22 L36 48 L42 32 L54 32" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      WinSight <span class="tag">This PC</span></span>
+    <nav id="nav" aria-label="Main">
+      <a href="#/now" data-tab="now" data-icon="pulse"><span>Now</span></a>
+      <a href="#/history" data-tab="history" data-icon="chart"><span>History</span></a>
+      <a href="#/incidents" data-tab="incidents" data-icon="bell"><span>Incidents</span></a>
     </nav>
+    <div class="top-actions"><span class="chip brand" title="Everything here is read from this PC">Works offline</span></div>
   </header>
   <div id="banner" hidden></div>
-  <main id="view" aria-live="polite"><p class="empty">Loading...</p></main>
+  <main id="view" aria-live="polite"><div class="skeleton short"></div><div class="skeleton"></div></main>
   <div id="modal" class="modal" hidden></div>
-  <div id="toast" class="toast" hidden></div>
+  <div id="toast" class="toast" hidden role="status"></div>
   <script>
 /*SCRIPT*/
   </script>
