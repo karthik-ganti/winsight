@@ -11,9 +11,11 @@ import 'package:http/http.dart' as http;
 const defaultServer = String.fromEnvironment('WINSIGHT_SERVER');
 
 class ApiError implements Exception {
-  ApiError(this.message, [this.status]);
+  ApiError(this.message, [this.status, this.code, this.detail]);
   final String message;
   final int? status;
+  final String? code; // set when the server answers {"detail": {"code": ..., "message": ...}}
+  final Map<String, dynamic>? detail;
   @override
   String toString() => message;
 }
@@ -26,8 +28,8 @@ class Api {
   static const _store = FlutterSecureStorage();
   http.Client _client = http.Client();
 
-  /// Tests: talk to a fake server, signed in, without touching secure storage.
-  void useForTests(http.Client client, {String server = 'https://test.invalid', String token = 'test'}) {
+  /// Tests: talk to a fake server, signed in (or out, with token null), without touching secure storage.
+  void useForTests(http.Client client, {String server = 'https://test.invalid', String? token = 'test'}) {
     _client = client;
     this.server = server;
     _token = token;
@@ -56,6 +58,21 @@ class Api {
   }
 
   Future<void> login(String serverUrl, String email, String password, {bool register = false, String name = ''}) async {
+    _useServer(serverUrl);
+    final body = {'email': email.trim(), 'password': password, 'remember': true, if (register) 'name': name.trim()};
+    await _keep(await _send('POST', register ? '/api/auth/register' : '/api/auth/login', body: body, auth: false));
+  }
+
+  /// Sign in with an ID token from Google. The server checks the token itself. When an account
+  /// with that email already has a password, the first time fails with code "password_required"
+  /// and is repeated with [password] to connect Google to that account.
+  Future<void> loginWithGoogle(String serverUrl, String idToken, {String? password}) async {
+    _useServer(serverUrl);
+    final body = {'id_token': idToken, 'remember': true, if (password != null) 'password': password};
+    await _keep(await _send('POST', '/api/auth/google', body: body, auth: false));
+  }
+
+  void _useServer(String serverUrl) {
     final base = normalise(serverUrl);
     final uri = Uri.tryParse(base);
     // Release builds talk only HTTPS; debug builds may use a local test server.
@@ -64,8 +81,9 @@ class Api {
       throw ApiError('The server address must start with https://');
     }
     server = base;
-    final body = {'email': email.trim(), 'password': password, 'remember': true, if (register) 'name': name.trim()};
-    final r = await _send('POST', register ? '/api/auth/register' : '/api/auth/login', body: body, auth: false);
+  }
+
+  Future<void> _keep(dynamic r) async {
     _token = r['access_token'] as String;
     await _store.write(key: 'server', value: server);
     await _store.write(key: 'token', value: _token);
@@ -111,6 +129,9 @@ class Api {
     }
     if (res.statusCode >= 400) {
       final d = data is Map ? data['detail'] : null;
+      if (d is Map && d['message'] != null) {
+        throw ApiError('${d['message']}', res.statusCode, d['code']?.toString(), Map<String, dynamic>.from(d));
+      }
       final msg = d is List
           ? d.map((x) => x is Map ? x['msg'] : '$x').join('; ')
           : (d?.toString() ?? 'Server error ${res.statusCode}');

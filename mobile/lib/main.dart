@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import 'api.dart';
+import 'google.dart';
 import 'push.dart';
 import 'screens/devices.dart';
 import 'screens/incident.dart';
@@ -61,6 +62,7 @@ class _WinSightAppState extends State<WinSightApp> {
   Future<void> _signOut() async {
     await Push.unregister();
     await Api.instance.logout();
+    await GoogleAuth.instance.signOut(); // the next Google sign-in shows the account picker again
     if (mounted) setState(() {});
   }
 

@@ -11,6 +11,7 @@ from protocol import load_private_key, new_private_key, private_key_pem
 
 from .config import Settings
 from .fcm import load_sender
+from .google_auth import GoogleVerifier
 from .models import make_session_factory
 from .push import load_or_create_vapid
 from .routes import agent_api, devices, push, users
@@ -36,6 +37,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sessions = make_session_factory(settings.database_url)
     app.state.signing_key = load_signing_key(settings)
     app.state.login_throttle = LoginThrottle()
+    app.state.google_verifier = GoogleVerifier(settings.google_client_ids)
     app.state.vapid_public_key = load_or_create_vapid(settings.vapid_key_path)
     app.state.fcm_sender = load_sender(settings.fcm_key_path)
 

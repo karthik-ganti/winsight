@@ -13,10 +13,13 @@ dashboard and adds instant phone notifications.
 * **Alerts:** Firebase Cloud Messaging. Android shows them even when the app is closed, and
   tapping one opens the incident.
 * **Settings:** enrollment codes for new PCs, Telegram and e-mail alerts, sign-out.
+* **Sign in with Google:** Android's account picker gives a Google ID token, which the server
+  checks itself. The first time, an existing account with the same email asks for its password
+  once to connect Google; after that one tap signs in.
 
 It uses the same REST API as the web dashboard (`/api/...`). The server only adds phone-token
-registration (`/api/push/fcm/register`) and longer sessions for the app (`remember: true` at
-login, 30 days).
+registration (`/api/push/fcm/register`), Google sign-in (`/api/auth/google`) and longer sessions
+for the app (`remember: true` at login, 30 days).
 
 ## Security and privacy
 
@@ -49,6 +52,14 @@ Two files are kept out of git:
 |---|---|---|
 | `android/app/google-services.json` | Firebase app config (Firebase console → Project settings → Android app `com.karthikganti.winsight`) | builds without push; alerts show only while the app is open |
 | `android/key.properties` | points to the release keystore (stored outside the repo) | release APK is signed with the debug key |
+
+**Sign in with Google** needs two things in the Firebase console before google-services.json is
+downloaded: *Authentication → Sign-in method → Google* turned on, and the SHA-1 fingerprint of the
+release key added to the Android app (`keytool -list -v -keystore <keystore> -alias <alias>`).
+The file then holds the OAuth clients, and the plugin reads the Web client id from it
+(`default_web_client_id`); `--dart-define=WINSIGHT_GOOGLE_CLIENT_ID=...` overrides it. The server
+needs the same Web client id in `WINSIGHT_GOOGLE_CLIENT_IDS`. Without them the button reports
+that Google sign-in is not set up.
 
 **Keep the keystore safe.** Android installs an update only if it is signed with the same key,
 so losing the key means users must uninstall the old app first.

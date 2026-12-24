@@ -172,6 +172,7 @@ the response to its heartbeat.
 | FR-S6 | Accept remote action requests only with explicit confirmation, rate-limit them (5/min/device), sign them with Ed25519, deliver them on the next heartbeat, and expire them after 5 minutes. |
 | FR-S7 | Let users acknowledge incidents and view command history and results. |
 | FR-S8 | Send Android app alerts through Firebase Cloud Messaging with only the headline (kind, PC, likely cause), drop phone tokens Google reports as gone, offer 30-day sessions to clients that ask to stay signed in, and serve the app at `/download/app`. |
+| FR-S9 | Sign users in with a Google ID token: verify its signature against Google's keys, its audience (the server's client id), issuer, expiry and verified email; connect an existing account with the same email only after its password is given once (same attempt limit as login); create an account only where registration is open. |
 
 ### 3.5 PWA dashboard
 | ID | Requirement |
@@ -191,7 +192,7 @@ the response to its heartbeat.
 
 | ID | Requirement |
 |---|---|
-| FR-P1 | Sign in to the user's WinSight server over HTTPS and stay signed in for 30 days, with the session token in Android's encrypted storage. |
+| FR-P1 | Sign in to the user's WinSight server over HTTPS, with email and password or with Google (Android's account picker; the password is asked once to connect an existing account), and stay signed in for 30 days, with the session token in Android's encrypted storage. |
 | FR-P2 | Show devices (live metrics, one-hour chart, busiest programs by plain name with "Windows" / "Admin only" marks, network, paused programs) and incidents (cause, confidence, uncertainty, why we warned, SHAP factors, evidence, network details, recommendations), refreshing while on screen. |
 | FR-P3 | Send remote actions (including tab actions) only after the user confirms, with the same choices as the web dashboard. |
 | FR-P4 | Receive incident alerts while the app is closed; tapping an alert opens that incident, with its details loaded from the WinSight server. |
@@ -210,7 +211,7 @@ the response to its heartbeat.
 | NFR-4 | Prediction quality | Early warning PR-AUC clearly above the threshold-rule baseline; median lead time ≥ 30 s; ≤ 2 false alarms per hour | 9 machines, 253 sessions, 108 degradation onsets: PR-AUC 0.54 (XGBoost) vs 0.38 (threshold rule). Deployed hybrid (no training) 56/108 onsets, 22 s median lead (memory leaks 7/8 at 41 s), 1.1 false alarms/h; static 90% rule 54/108, 18 s, 1.2/h. XGBoost 69/108, 38 s, 1.9/h when the machine is in training, but 54/108 on machines left out of training (laptop 1: 8/43, hybrid 19/43) (partly met: hybrid lead time below 30 s) |
 | NFR-5 | Diagnosis quality | Root-cause macro-F1 ≥ 0.80 on unseen sessions; conformal coverage ≥ 90% | 253 sessions, 9 machines: 0.984 (XGBoost, session-grouped); LAC coverage 89.7% ± 2.1%, every single-cause answer correct; browser sessions (13 Dec): hidden mining tab 100%, heavy tab 99%. On a machine left out of training (normalised features, as deployed): 0.90-1.00 on 8 of 9 machines, 0.77 on laptop 1 (met on unseen sessions; across machines met on 8 of 9) |
 | NFR-6 | Explainability | Every incident carries its top contributing factors in plain language | done (SHAP top-6) |
-| NFR-7 | Security | Passwords bcrypt-hashed; agent requests HMAC-signed; commands Ed25519-signed, single-use, expiring; protected processes cannot be targeted | done; 34 automated tests (server API, signing, action executor) |
+| NFR-7 | Security | Passwords bcrypt-hashed; agent requests HMAC-signed; commands Ed25519-signed, single-use, expiring; protected processes cannot be targeted | done; 42 automated tests (server API, Google sign-in, signing, action executor) |
 | NFR-8 | Privacy | Telemetry stays on the PC; only summaries (state, risk, cause, top processes) go to the cloud | done |
 | NFR-9 | Reliability | Agent keeps collecting when the server is unreachable and resends incidents later | done (outbox with retry) |
 | NFR-10 | Usability | Dashboard readable on a 360 px wide phone screen | done |
@@ -230,7 +231,8 @@ Desktop window (WinSight Dashboard, offline): Now, History, Incidents, Incident 
 * Windows: PDH, Event Log (`EvtQuery`), Win32 (foreground window, idle time, memory status).
 * Libraries: psutil, pywin32, pandas, scikit-learn, XGBoost, SHAP, PyTorch, FastAPI, SQLAlchemy,
   pywebview (desktop window on the WebView2 runtime).
-* Telegram Bot API, SMTP.
+* Telegram Bot API, SMTP; Firebase Cloud Messaging and Google Sign-In (Android Credential Manager;
+  Google's public keys for checking ID tokens).
 
 ### 5.3 Communication interfaces
 HTTPS REST/JSON. Agent endpoints under `/api/agent/*` (enroll, heartbeat, incidents, command

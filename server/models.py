@@ -19,11 +19,24 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(100), default="")
-    password_hash: Mapped[str] = mapped_column(String(100))
+    password_hash: Mapped[str] = mapped_column(String(100))  # "" = no password (made with Google)
     telegram_chat_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     email_alerts: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[float] = mapped_column(Float, default=time.time)
     devices: Mapped[list["Device"]] = relationship(back_populates="owner", cascade="all, delete-orphan")
+
+
+class GoogleLogin(Base):
+    """The Google account that signs in to a WinSight user ("Sign in with Google").
+
+    A table of its own, so an existing database gains it at start-up (create_all) with no
+    migration of the users table. One Google account per user and per Google `sub`.
+    """
+    __tablename__ = "google_logins"
+    sub: Mapped[str] = mapped_column(String(255), primary_key=True)  # Google's stable account id
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    email: Mapped[str] = mapped_column(String(254), default="")  # the Google email when linked
+    created_at: Mapped[float] = mapped_column(Float, default=time.time)
 
 
 class EnrollCode(Base):

@@ -38,6 +38,7 @@ python -m agent            # now also sends heartbeats / incidents and accepts c
 | `WINSIGHT_VAPID_SUBJECT` | `mailto:admin@example.com` | contact sent to push services with Web Push alerts (set your own) |
 | `WINSIGHT_REMEMBER_DAYS` | `30` | login lifetime when the client asks to stay signed in (the Android app) |
 | `WINSIGHT_FCM_KEY` | `<data_dir>/fcm_service_account.json` | Firebase service-account key for Android app alerts; without it app push is off |
+| `WINSIGHT_GOOGLE_CLIENT_IDS` | — | OAuth *Web client* id(s), comma-separated, that Google ID tokens must be issued to; turns on *Sign in with Google* in the Android app (not a secret) |
 
 Web Push needs no account: the server creates its VAPID key pair on first start
 (`<data_dir>/vapid_private.pem`). Users enable it per device under **Settings → Browser
@@ -52,9 +53,23 @@ likely cause); the app loads details from this server. The APK is served at `/do
 when `<data_dir>/downloads/WinSight.apk` exists, and Android phones visiting the dashboard
 see a *Get the app* banner.
 
+**Sign in with Google** (Android app). In the Firebase console, turn on *Authentication → Sign-in
+method → Google* and add the release key's SHA-1 to the Android app (*Project settings*); the
+google-services.json downloaded afterwards gives the app its client ids. Set
+`WINSIGHT_GOOGLE_CLIENT_IDS` to the *Web client* id (the `client_type: 3` entry in that file) and
+restart. The app sends Google's ID token to `POST /api/auth/google`; the server checks its
+signature against Google's published keys, its audience, issuer, expiry and that the email is
+verified. A Google account is then signed in to the WinSight account it was connected to. The
+first time, an account that already uses the same email is connected only after its password is
+given once: sign-up does not verify email addresses, so matching by email alone would hand the
+Google sign-ins to whoever registered the address first. Otherwise a new account (with no
+password) is created, but only where `WINSIGHT_OPEN_REGISTRATION` allows new accounts.
+
 ## Security model
 
-* **Dashboard users**: bcrypt password hashes, JWT bearer tokens, login rate limit.
+* **Dashboard users**: bcrypt password hashes, JWT bearer tokens, login rate limit. Google
+  sign-in: ID tokens verified on the server (signature, audience, issuer, expiry, verified email);
+  connecting an existing account needs its password once, under the same rate limit.
 * **Agents**: enrollment exchanges a one-time code for a per-device secret. Every agent request
   is HMAC-SHA256 signed over method, path, timestamp and body; requests whose timestamp is more
   than 300 s off are rejected.

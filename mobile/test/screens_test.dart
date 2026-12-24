@@ -8,11 +8,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:winsight/api.dart';
+import 'package:winsight/google.dart';
 import 'package:winsight/labels.dart';
 import 'package:winsight/screens/device.dart';
 import 'package:winsight/screens/devices.dart';
 import 'package:winsight/screens/incident.dart';
 import 'package:winsight/screens/incidents.dart';
+import 'package:winsight/screens/login.dart';
 import 'package:winsight/screens/settings.dart';
 
 final now = DateTime.now().millisecondsSinceEpoch / 1000;
@@ -428,6 +430,97 @@ void main() {
     expect(find.text('Please sign in again'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   }, skip: false);
+
+  group('Sign in with Google', () {
+    tearDown(() => GoogleAuth.instance.fake = null);
+
+    // The busy spinner never settles, so step through a few frames instead of pumpAndSettle.
+    Future<void> frames(WidgetTester tester) async {
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+    }
+
+    testWidgets('connects an existing account once, with its password', (tester) async {
+      final calls = <Map<String, dynamic>>[];
+      Api.instance.useForTests(MockClient((req) async {
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        calls.add({'path': req.url.path, ...body});
+        if (!body.containsKey('password')) {
+          return http.Response(jsonEncode({'detail': {
+            'code': 'password_required',
+            'email': 'demo@example.com',
+            'message': 'Enter the WinSight password of demo@example.com once to connect Google',
+          }}), 409);
+        }
+        return http.Response('{"access_token": "t-google", "token_type": "bearer"}', 200);
+      }), token: null);
+      GoogleAuth.instance.fake = () async => 'google-id-token';
+      var signedIn = false;
+      await show(tester, LoginScreen(onSignedIn: () => signedIn = true));
+      await tester.tap(find.text('Sign in with Google'));
+      await frames(tester);
+      expect(find.text('Connect Google to your account'), findsOneWidget);
+      expect(find.textContaining('demo@example.com already has a WinSight account'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, 'WinSight password'), 'correct-horse');
+      await tester.tap(find.text('Connect'));
+      await frames(tester);
+      expect(signedIn, isTrue);
+      expect(Api.instance.signedIn, isTrue);
+      expect(calls.map((c) => c['path']), ['/api/auth/google', '/api/auth/google']);
+      expect(calls.first['id_token'], 'google-id-token');
+      expect(calls.first.containsKey('password'), isFalse);
+      expect(calls.last['password'], 'correct-horse');
+      expect(calls.last['remember'], isTrue);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a connected account signs in at once; a closed account picker says nothing', (tester) async {
+      var calls = 0;
+      Api.instance.useForTests(MockClient((req) async {
+        calls++;
+        return http.Response('{"access_token": "t", "token_type": "bearer"}', 200);
+      }), token: null);
+      GoogleAuth.instance.fake = () async => throw GoogleAuthError('Google sign-in was closed', canceled: true);
+      var signedIn = false;
+      await show(tester, LoginScreen(onSignedIn: () => signedIn = true));
+      await tester.tap(find.text('Sign in with Google'));
+      await frames(tester);
+      expect(calls, 0);
+      expect(signedIn, isFalse);
+      expect(find.byType(SnackBar), findsNothing);
+      GoogleAuth.instance.fake = () async => 'google-id-token';
+      await tester.tap(find.text('Sign in with Google'));
+      await frames(tester);
+      expect(calls, 1);
+      expect(signedIn, isTrue);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a server refusal is shown to the user', (tester) async {
+      Api.instance.useForTests(MockClient((req) async => http.Response(
+        '{"detail": "No WinSight account uses new@example.com, and this server does not accept new accounts"}', 403)),
+        token: null);
+      GoogleAuth.instance.fake = () async => 'google-id-token';
+      var signedIn = false;
+      await show(tester, LoginScreen(onSignedIn: () => signedIn = true));
+      expect(find.text('Sign up with Google'), findsNothing);
+      await tester.tap(find.text('New here? Create an account'));
+      await tester.pump();
+      await tester.tap(find.text('Sign up with Google'));
+      await frames(tester);
+      expect(signedIn, isFalse);
+      expect(find.textContaining('does not accept new accounts'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('settings say whether Google is connected', (tester) async {
+      await show(tester, SettingsTab(onSignOut: () {}));
+      await scrollTo(tester, find.textContaining('Sign in with Google: not connected'));
+      expect(find.textContaining('Sign in with Google: not connected'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
 
   test('labels match the dashboard', () {
     expect(rate(3.1e6), '3.0 MB/s');

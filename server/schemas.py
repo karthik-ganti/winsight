@@ -27,6 +27,13 @@ class LoginIn(BaseModel):
     remember: bool = False  # longer session (the Android app)
 
 
+class GoogleLoginIn(BaseModel):
+    id_token: str = Field(min_length=20, max_length=8192)  # from Google, checked by the server
+    # Given once, to connect Google to an existing account that has a password
+    password: str | None = Field(default=None, max_length=128)
+    remember: bool = False
+
+
 class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../google.dart';
 import '../widgets.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -35,6 +36,37 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       await Api.instance.login(_server.text, _email.text, _password.text, register: _register, name: _name.text);
       widget.onSignedIn();
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Google's account picker, then the server checks the token. The first time for an account
+  /// that has a password, the server asks for it once to connect Google to that account.
+  Future<void> _google() async {
+    if (_server.text.trim().length <= 8) {
+      setState(() => _showServer = true);
+      return snack(context, 'Enter the address of your WinSight server first');
+    }
+    setState(() => _busy = true);
+    try {
+      final token = await GoogleAuth.instance.idToken();
+      try {
+        await Api.instance.loginWithGoogle(_server.text, token);
+      } on ApiError catch (e) {
+        if (e.code != 'password_required' || !mounted) rethrow;
+        final password = await showDialog<String>(
+          context: context,
+          builder: (_) => _ConnectGoogleDialog(email: '${e.detail?['email'] ?? ''}'),
+        );
+        if (password == null) return;
+        await Api.instance.loginWithGoogle(_server.text, token, password: password);
+      }
+      widget.onSignedIn();
+    } on GoogleAuthError catch (e) {
+      if (!e.canceled && mounted) snack(context, '$e');
     } catch (e) {
       if (mounted) snack(context, '$e');
     } finally {
@@ -136,6 +168,22 @@ class _LoginScreenState extends State<LoginScreen> {
                             ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                             : Text(_register ? 'Create account' : 'Sign in'),
                       ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          const Expanded(child: Divider()),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Text('or', style: muted(context)),
+                          ),
+                          const Expanded(child: Divider()),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      GoogleButton(
+                        label: _register ? 'Sign up with Google' : 'Sign in with Google',
+                        onPressed: _busy ? null : _google,
+                      ),
                       const SizedBox(height: 8),
                       TextButton(
                         onPressed: () => setState(() => _register = !_register),
@@ -155,6 +203,88 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Google's sign-in button for Android: its "G" logo, colours and outline (branding guidelines).
+class GoogleButton extends StatelessWidget {
+  const GoogleButton({super.key, required this.label, required this.onPressed});
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: dark ? const Color(0xFF131314) : Colors.white,
+        foregroundColor: dark ? const Color(0xFFE3E3E3) : const Color(0xFF1F1F1F),
+        side: BorderSide(color: dark ? const Color(0xFF8E918F) : const Color(0xFF747775)),
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+        // The default label style (14 sp, medium) is already the one Google's guidelines ask for.
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Image.asset('assets/google_g.png', width: 20, height: 20),
+          const SizedBox(width: 10),
+          Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Asked once, when Google's email already has a WinSight account with a password.
+class _ConnectGoogleDialog extends StatefulWidget {
+  const _ConnectGoogleDialog({required this.email});
+  final String email;
+  @override
+  State<_ConnectGoogleDialog> createState() => _ConnectGoogleDialogState();
+}
+
+class _ConnectGoogleDialogState extends State<_ConnectGoogleDialog> {
+  final _password = TextEditingController();
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  void _connect() {
+    if (_password.text.isNotEmpty) Navigator.pop(context, _password.text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Connect Google to your account'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${widget.email.isEmpty ? 'This email' : widget.email} already has a WinSight account. Enter its '
+            'password once to connect your Google account. After that, Sign in with Google is enough.',
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _password,
+            obscureText: true,
+            autofocus: true,
+            autofillHints: const [AutofillHints.password],
+            decoration: const InputDecoration(labelText: 'WinSight password'),
+            onSubmitted: (_) => _connect(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _connect, child: const Text('Connect')),
+      ],
     );
   }
 }

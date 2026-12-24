@@ -6,8 +6,8 @@ import '../labels.dart';
 import '../push.dart';
 import '../widgets.dart';
 
-const appVersion = '1.0.2';
-const appBuild = 3; // pubspec build number: compared with /api/app/latest
+const appVersion = '1.1.0';
+const appBuild = 4; // pubspec build number: compared with /api/app/latest
 
 class SettingsTab extends StatelessWidget {
   const SettingsTab({super.key, required this.onSignOut});
@@ -37,6 +37,13 @@ class SettingsTab extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   'Server: ${Uri.tryParse(Api.instance.server)?.host ?? Api.instance.server}',
+                  style: muted(context),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  me['google'] != null
+                      ? 'Sign in with Google: connected (${me['google']})'
+                      : 'Sign in with Google: not connected. To connect it, sign out and choose Sign in with Google.',
                   style: muted(context),
                 ),
                 const SizedBox(height: 12),

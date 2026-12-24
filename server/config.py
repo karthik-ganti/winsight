@@ -20,6 +20,10 @@ class Settings:
     public_url: str = field(default_factory=lambda: _env("WINSIGHT_PUBLIC_URL", "http://localhost:8000"))
     # "0" = only the first account may register (use when the server is public)
     open_registration: bool = field(default_factory=lambda: _env("WINSIGHT_OPEN_REGISTRATION", "1") != "0")
+    # "Sign in with Google" (Android app): the OAuth Web client id(s) Google ID tokens must be
+    # issued to, comma-separated (not secret). Empty = Google sign-in off.
+    google_client_ids: list[str] = field(default_factory=lambda: [
+        c.strip() for c in _env("WINSIGHT_GOOGLE_CLIENT_IDS").split(",") if c.strip()])
     # Alerts
     telegram_bot_token: str = field(default_factory=lambda: _env("TELEGRAM_BOT_TOKEN"))
     smtp_host: str = field(default_factory=lambda: _env("SMTP_HOST"))
